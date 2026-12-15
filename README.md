@@ -25,8 +25,8 @@ Klipper does not publish clips. Use recordings you own or have permission to edi
 | --- | --- |
 | Python package, CLI entry point and tests | Available |
 | Media checks | Available |
-| Local project files | Planned |
-| Turkish transcription and clip suggestions | Planned |
+| Local project files and Turkish transcription | Available |
+| Clip suggestions | Planned |
 | Desktop review, captions and vertical export | Planned |
 
 ## Install from source
@@ -46,6 +46,39 @@ uv run --offline klipper doctor
 ```
 
 For optional GUI and Apple Silicon speech dependencies, see [Contributing](CONTRIBUTING.md).
+
+## Transcribe a project
+
+On Apple Silicon, install the ASR group and prepare the model once while online.
+
+```sh
+uv sync --group asr
+uv run --no-sync hf download mlx-community/whisper-large-v3-turbo
+```
+
+Use a project directory containing `project.json` with a selected audio stream
+and section. Relative media paths resolve from that directory. Optionally add
+a UTF-8 `names.txt` alongside it, one proper name per line, to prompt Whisper.
+Klipper combines user names with project names and removes duplicates. The
+user file is `~/Library/Application Support/Klipper/names.txt` on macOS and
+`$XDG_CONFIG_HOME/klipper/names.txt` elsewhere (default `~/.config/klipper/names.txt`).
+Set `KLIPPER_HOME` to override the directory containing the user file.
+
+```sh
+uv run --offline --no-sync klipper transcribe /path/to/project --json-progress
+```
+
+Progress lines report `completed`, `total` and `cached`. Press Ctrl-C and rerun
+to reuse finished five-minute cores under `cache/`. The model manifest records
+the local revision and file hashes. After changing names, run
+`klipper transcribe --force /path/to/project`. When recognition succeeds,
+Klipper archives the previous project and transcript under
+`history/revision-<number>/` and links the new transcript. Annotations,
+candidates and edits stay in the archive because sentence IDs may change.
+Export receipts remain in the active project as well.
+
+Run the optional synthetic MLX smoke test with
+`uv run --offline --no-sync pytest -m m2` after model setup.
 
 ## License
 

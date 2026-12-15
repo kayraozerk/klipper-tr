@@ -5,11 +5,17 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Align ASR audio windows with the source clock when the audio stream starts late.
+
 ### Changed
 
 - Allow complete-sentence excerpts from long answers, cap context penalties at four points, and refine Turkish warning matches.
 
 ### Added
+
+- Merge user and project name dictionaries and archive the previous revision on forced retranscription.
 
 - Python 3.11 package and `klipper` command with version reporting and a placeholder `doctor` command.
 - Locked uv environment with optional GUI and speech recognition dependencies.
@@ -25,6 +31,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Cuts now reserve output names exclusively on volumes without hard links and set file permissions to 0644 before publication.
+- Offline Turkish MLX Whisper transcription with a project name dictionary, resumable five-minute cores and JSON CLI progress.
 
 ### Changed
 

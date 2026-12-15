@@ -1,0 +1,206 @@
+"""Resumable, local transcription of a Klipper project."""
+
+import os
+import sys
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from pydantic import TypeAdapter, ValidationError
+
+from klipper import store
+from klipper.domain import Project, Range, Transcript
+from klipper.media import MediaError, find_tool
+from klipper.media._tools import run_tool
+
+from .adapters import Adapter, MLXWhisper, Token, digest, offline
+from .timeline import CONTEXT, CORE, merge, sentences, windows
+
+_tokens = TypeAdapter(list[Token])
+
+
+@dataclass(frozen=True)
+class Progress:
+    """One completed or reused core."""
+
+    completed: int
+    total: int
+    cached: bool
+
+
+class Cancelled(Exception):
+    """The caller requested a stop between cores."""
+
+
+def _extract(source: Path, track: int, window: Range, wav: Path) -> None:
+    result = run_tool(
+        find_tool("ffmpeg"),
+        [
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-ss",
+            f"{window.start_ms / 1000:.3f}",
+            "-i",
+            str(source.absolute()),
+            "-t",
+            f"{(window.end_ms - window.start_ms) / 1000:.3f}",
+            "-map",
+            f"0:{track}",
+            "-vn",
+            "-af",
+            "aresample=async=1:first_pts=0",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            str(wav),
+        ],
+    )
+    if result.returncode:
+        raise MediaError(f"Audio extraction failed: {result.stderr.strip()}")
+
+
+def _user_home() -> Path:
+    """Locate persistent user settings independently of the project."""
+    if home := os.environ.get("KLIPPER_HOME"):
+        return Path(home).expanduser()
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/Klipper"
+    config = os.environ.get("XDG_CONFIG_HOME") or "~/.config"
+    return Path(config).expanduser() / "klipper"
+
+
+def _prompt(folder: Path) -> str:
+    """Keep project names last in Whisper's limited prompt context."""
+    names: dict[str, None] = {}
+    for directory in (_user_home(), folder):
+        try:
+            lines = (directory / "names.txt").read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            continue
+        names.update(dict.fromkeys(line.strip() for line in lines if line.strip()))
+    return ", ".join(names)
+
+
+def cache_key(project: Project, adapter: Adapter, language: str, prompt: str) -> str:
+    """Exclude editorial settings from recognition identity."""
+    return digest(
+        dict(
+            source=project.source_sha256,
+            track=project.source.audio_index,
+            section=project.source.section.model_dump(),
+            model=adapter.model.sha256,
+            language=language,
+            engine=adapter.engine_version,
+            adapter=adapter.adapter_version,
+            decoding=dict(
+                word_timestamps=True,
+                core_ms=CORE,
+                context_ms=CONTEXT,
+                sample_rate=16000,
+                channels=1,
+                first_pts=0,
+            ),
+            prompt_sha256=digest(prompt),
+        )
+    )
+
+
+def _absolute(tokens: list[Token], window: Range) -> list[Token]:
+    words = []
+    for token in tokens:
+        start = window.start_ms + token.range.start_ms
+        end = min(window.end_ms, window.start_ms + token.range.end_ms)
+        if start < end:
+            words.append(
+                Token(text=token.text, range=Range(start_ms=start, end_ms=end))
+            )
+    return words
+
+
+def transcribe(
+    folder: Path,
+    adapter: Adapter | None = None,
+    *,
+    language: str = "tr",
+    force: bool = False,
+    progress: Callable[[Progress], None] | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> Transcript:
+    """Resume saved windows and link the immutable transcript when complete."""
+    offline()
+    project = store.open_project(folder)
+    track = project.source.audio_index
+    if track is None:
+        raise MediaError("The project has no selected audio stream.")
+    if adapter is None:
+        adapter = MLXWhisper()
+    prompt = _prompt(folder)
+    key = cache_key(project, adapter, language, prompt)
+    parts = list(windows(project.source.section))
+    existing = store.load_transcript(folder)
+    if existing is not None and not force:
+        if existing.cache_key != key:
+            raise store.ImmutableTranscriptError(
+                "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
+            )
+        if progress:
+            progress(Progress(len(parts), len(parts), True))
+        return existing
+
+    cache = folder / "cache" / key
+    cache.mkdir(parents=True, exist_ok=True)
+    store.atomic_write_json(cache / "manifest.json", asdict(adapter.model))
+    refresh = force and existing is not None and existing.cache_key == key
+    chunks = []
+    for index, (core, window) in enumerate(parts, 1):
+        if cancelled and cancelled():
+            raise Cancelled()
+        path = cache / f"{core.start_ms}.json"
+        tokens = None
+        if not refresh:
+            try:
+                tokens = _tokens.validate_json(path.read_bytes())
+            except (FileNotFoundError, ValidationError):
+                pass
+        cached = tokens is not None
+        if tokens is None:
+            with TemporaryDirectory() as temp:
+                wav = Path(temp) / "audio.wav"
+                _extract(folder / project.source.path, track, window, wav)
+                tokens = adapter.recognize(
+                    wav, language=language, initial_prompt=prompt
+                )
+            store.atomic_write_bytes(path, _tokens.dump_json(tokens))
+        chunks.append((core, _absolute(tokens, window)))
+        if progress:
+            progress(Progress(index, len(parts), cached))
+
+    if cancelled and cancelled():
+        raise Cancelled()
+    words = merge(chunks)
+    transcript = Transcript(
+        schema_version=project.schema_version,
+        project_id=project.project_id,
+        source_sha256=project.source_sha256,
+        model_id=adapter.model.model_id,
+        model_sha256=adapter.model.sha256,
+        engine_version=adapter.engine_version,
+        language=language,
+        cache_key=key,
+        words=words,
+        sentences=sentences(words),
+    )
+    if existing is not None:
+        store.replace_transcript(folder, project, transcript)
+        return transcript
+    if store.open_project(folder) != project:
+        raise store.ProjectConflictError("Project changed during transcription. Retry.")
+    store.save_transcript(folder, transcript)
+    store.save_project(folder, project.model_copy(update={"cache_key": key}))
+    return transcript
