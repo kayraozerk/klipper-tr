@@ -27,7 +27,8 @@ Klipper does not publish clips. Use recordings you own or have permission to edi
 | Media checks | Available |
 | Local project files and Turkish transcription | Available |
 | Clip suggestions | Planned |
-| Desktop review, captions and vertical export | Planned |
+| Captioned proofs and vertical export (fit layout) | Available |
+| Desktop review | Planned |
 
 ## Install from source
 
@@ -79,6 +80,30 @@ Export receipts remain in the active project as well.
 
 Run the optional synthetic MLX smoke test with
 `uv run --offline --no-sync pytest -m m2` after model setup.
+
+## Review and export an edit
+
+Use a transcribed project with a selected candidate and a fit edit. Set
+`edit.style_id` to `reels` (word emphasis) or `sade`. An empty `edit.cues`
+list generates captions from the transcript. Explicit cues use source times
+and preserve the edited text and line breaks.
+
+```sh
+uv run klipper proof /path/to/project --quick
+uv run klipper proof /path/to/project
+# Watch the full MP4 at the returned path. Replace 3 with its reported revision.
+uv run klipper approve /path/to/project --revision 3
+uv run klipper export /path/to/project
+```
+
+Only the latest full 1080×1920 proof can be approved. A new full proof clears
+approval, while a 540×960 preview leaves it intact. Export checks the proof
+and copy against the recorded SHA-256. It writes an MP4, clip-relative SRT
+and JSON receipt under `~/Movies/Klipper` or `--output-dir PATH`. If any name
+is taken, the entire set gets the same numeric suffix, starting at `_2`.
+
+Set `KLIPPER_INTERVIEW` to the local 147-second Turkish interview to run
+`uv run --no-sync pytest -m m2 tests/integration/test_proof.py` offline.
 
 ## License
 
