@@ -19,7 +19,7 @@ def make_sample(
         "drawbox=x=980:y=145:w=860:h=730:color=0x563789@0.7:t=fill",
         "drawbox=x=1640:y=42:w=200:h=72:color=white:t=fill",
         "drawbox=x=1750:y=56:w=68:h=44:color=0x297a94:t=fill",
-        "drawbox=x=0:y=910:w=iw:h=170:color=0x18202e:t=fill",
+        "drawbox=x=0:y=910:w=iw:h=170:color=0x19658c:t=fill",
         f"drawbox=x=0:y=0:w=iw:h=ih:color=white:t=fill:enable='{cue}'",
     ]
     if drawtext:

@@ -3,11 +3,11 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Literal
 
 import pytest
 
 from klipper.cli import main
+from klipper.media._tools import ffmpeg_capabilities
 
 
 def test_version_matches_distribution_metadata() -> None:
@@ -19,25 +19,69 @@ def test_version_matches_distribution_metadata() -> None:
     assert result.stderr == ""
 
 
+@pytest.fixture(
+    params=[
+        """Filters:
+ T.. = Timeline support
+ ... subtitles         V->V       Render text subtitles using libass.
+ ... loudnorm          A->A       EBU R128 loudness normalization
+ T.C drawtext          V->V       Draw text on top of video frames.
+""",
+        """Filters:
+ T. = Timeline support
+ .. subtitles         V->V       Render text subtitles using libass.
+ .. loudnorm          A->A       EBU R128 loudness normalization
+ TC drawtext          V->V       Draw text on top of video frames.
+""",
+    ],
+    ids=["ffmpeg7", "ffmpeg8"],
+)
+def listings(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> dict[str, str]:
+    """Feed recorded table formats through the production parser."""
+    outputs = {
+        "-filters": request.param,
+        "-encoders": """Encoders:
+ V..... = Video
+ V....D libx264              libx264 H.264 / AVC
+ A....D aac                  AAC (Advanced Audio Coding)
+""",
+    }
+
+    def run_tool(
+        executable: Path, arguments: list[str]
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(arguments, 0, outputs[arguments[-1]], "")
+
+    monkeypatch.setattr("klipper.media._tools.run_tool", run_tool)
+    return outputs
+
+
+def test_capability_tables(listings: dict[str, str]) -> None:
+    assert ffmpeg_capabilities(Path("ffmpeg"), "filters") == {
+        "drawtext",
+        "loudnorm",
+        "subtitles",
+    }
+    assert ffmpeg_capabilities(Path("ffmpeg"), "encoders") == {"libx264", "aac"}
+
+
 @pytest.mark.parametrize("has_subtitles", [True, False])
 def test_doctor_lists_checks_and_exits_for_missing_libass(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     has_subtitles: bool,
+    listings: dict[str, str],
 ) -> None:
-    def capabilities(
-        executable: Path, listing: Literal["encoders", "filters"]
-    ) -> set[str]:
-        if listing == "encoders":
-            return {"libx264", "aac"}
-        return {"subtitles", "loudnorm"} if has_subtitles else {"loudnorm"}
+    if not has_subtitles:
+        listings["-filters"] = listings["-filters"].replace("subtitles", "ass")
 
     monkeypatch.setattr(sys, "argv", ["klipper", "doctor"])
     monkeypatch.setattr("klipper.media.doctor.find_tool", Path)
     monkeypatch.setattr(
         "klipper.media.doctor.tool_version", lambda name, executable: "7.0"
     )
-    monkeypatch.setattr("klipper.media.doctor.ffmpeg_capabilities", capabilities)
     monkeypatch.setattr(
         "klipper.media.doctor.shutil.disk_usage",
         lambda path: SimpleNamespace(free=2 * 1024**3),

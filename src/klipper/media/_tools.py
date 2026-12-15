@@ -65,4 +65,4 @@ def ffmpeg_capabilities(
     result = run_tool(executable, ["-hide_banner", f"-{listing}"])
     if result.returncode:
         raise MediaToolError(f"Could not list FFmpeg {listing}. {INSTALL_HINT}")
-    return set(re.findall(r"^\s*[A-Z.]{3,6}\s+([\w-]+)\s", result.stdout, re.MULTILINE))
+    return set(re.findall(r"^\s*[A-Z.]{2,6}\s+([\w-]+)\s", result.stdout, re.MULTILINE))

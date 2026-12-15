@@ -4,7 +4,6 @@ import json
 import re
 from dataclasses import dataclass
 from fractions import Fraction
-from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +39,11 @@ class MediaInfo:
     fps: float
     variable_frame_rate: bool
 
+    @property
+    def audio_index(self) -> int | None:
+        """Return the first audio stream index, if present."""
+        return next(iter(self.audio_stream_indices), None)
+
 
 def _probe_json(executable: Path, path: Path, arguments: list[str]) -> dict[str, Any]:
     result = run_tool(
@@ -55,14 +59,17 @@ def _probe_json(executable: Path, path: Path, arguments: list[str]) -> dict[str,
             str(path),
         ],
     )
-    if result.returncode or result.stderr.strip():
+    if result.returncode:
         raise InvalidMediaError(
             f"Could not read video '{path}': {result.stderr.strip()}"
         )
     try:
-        return json.loads(result.stdout)
+        data = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
         raise InvalidMediaError(f"Could not read video metadata for '{path}'.") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("streams"), list):
+        raise InvalidMediaError(f"Missing stream metadata for '{path}'.")
+    return data
 
 
 def _positive_fraction(value: str | None) -> Fraction | None:
@@ -74,39 +81,27 @@ def _positive_fraction(value: str | None) -> Fraction | None:
 
 
 def _rotation(stream: dict[str, Any]) -> int:
-    for side_data in stream.get("side_data_list", []):
-        if "rotation" in side_data:
-            return round(float(side_data["rotation"]))
-    return round(float(stream.get("tags", {}).get("rotate", 0)))
+    try:
+        for side_data in stream.get("side_data_list", []):
+            if "rotation" in side_data:
+                return round(float(side_data["rotation"]))
+        # Legacy tags use clockwise degrees, opposite to display matrices.
+        return -round(float(stream.get("tags", {}).get("rotate", 0)))
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
-def _variable_frame_rate(
-    executable: Path, path: Path, stream_index: int, rate_mismatch: bool
-) -> bool:
-    data = _probe_json(
-        executable,
-        path,
-        [
-            "-select_streams",
-            str(stream_index),
-            "-show_packets",
-            "-show_entries",
-            "packet=pts",
-        ],
-    )
-    timestamps = sorted(
-        packet["pts"] for packet in data.get("packets", []) if "pts" in packet
-    )
-    if len(timestamps) < 3:
-        return rate_mismatch
-    intervals = [end - start for start, end in pairwise(timestamps)]
-    # CFR timestamps rounded to the container time base can differ by one tick.
-    return max(intervals) - min(intervals) > 1
-
-
-def _check_audio(path: Path, indices: tuple[int, ...]) -> None:
+def check_audio(path: str | Path, info: MediaInfo | None = None) -> None:
+    """Check for a non-silent stream, optionally reusing metadata from probe."""
+    path = Path(path).absolute()
+    if info is None:
+        info = probe(path)
+    if not info.audio_stream_indices:
+        raise MissingAudioError(
+            f"'{path}' has no audio stream. Choose a video with an audio track."
+        )
     executable = find_tool("ffmpeg")
-    for index in indices:
+    for index in info.audio_stream_indices:
         result = run_tool(
             executable,
             [
@@ -143,7 +138,7 @@ def _check_audio(path: Path, indices: tuple[int, ...]) -> None:
 
 
 def probe(path: str | Path) -> MediaInfo:
-    """Read local video metadata and require at least one non-silent audio stream."""
+    """Read metadata and estimate VFR from nominal and average frame rates."""
     path = Path(path).absolute()
     if not path.exists():
         raise MediaFileNotFoundError(
@@ -166,11 +161,6 @@ def probe(path: str | Path) -> MediaInfo:
     audio_indices = tuple(
         stream["index"] for stream in streams if stream.get("codec_type") == "audio"
     )
-    if not audio_indices:
-        raise MissingAudioError(
-            f"'{path}' has no audio stream. Choose a video with an audio track."
-        )
-
     video = videos[0]
     nominal_rate = _positive_fraction(video.get("r_frame_rate"))
     average_rate = _positive_fraction(video.get("avg_frame_rate"))
@@ -184,7 +174,6 @@ def probe(path: str | Path) -> MediaInfo:
             f"'{path}' has incomplete video metadata (duration, size, or FPS)."
         )
 
-    _check_audio(path, audio_indices)
     rate_mismatch = (
         average_rate is not None
         and nominal_rate is not None
@@ -198,7 +187,5 @@ def probe(path: str | Path) -> MediaInfo:
         video_stream_indices=tuple(stream["index"] for stream in videos),
         audio_stream_indices=audio_indices,
         fps=float(rate),
-        variable_frame_rate=_variable_frame_rate(
-            executable, path, video["index"], rate_mismatch
-        ),
+        variable_frame_rate=rate_mismatch,
     )

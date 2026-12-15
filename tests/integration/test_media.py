@@ -9,12 +9,14 @@ from klipper.media import (
     MediaInfo,
     MissingAudioError,
     SilentAudioError,
+    check_audio,
     probe,
 )
 from klipper.media.synthetic import make_sample
 
 
 def test_probe_sample(sample_video: Path) -> None:
+    check_audio(sample_video)
     assert probe(sample_video) == MediaInfo(
         duration_ms=12000,
         width=1920,
@@ -94,7 +96,7 @@ def test_probe_rotated_variable_rate_sample(
         ("missing", MissingAudioError, "no audio stream"),
     ],
 )
-def test_probe_requires_usable_audio(
+def test_check_audio_rejects_unusable_audio(
     ffmpeg: Path,
     tmp_path: Path,
     audio: Literal["silent", "missing"],
@@ -103,8 +105,10 @@ def test_probe_requires_usable_audio(
 ) -> None:
     sample = make_sample(tmp_path / f"{audio}.mp4", audio=audio)
 
+    info = probe(sample)
+    assert info.audio_index == (None if audio == "missing" else 1)
     with pytest.raises(error, match=message):
-        probe(sample)
+        check_audio(sample, info)
 
 
 def test_probe_reports_corrupt_file(ffmpeg: Path, tmp_path: Path) -> None:
@@ -113,3 +117,25 @@ def test_probe_reports_corrupt_file(ffmpeg: Path, tmp_path: Path) -> None:
 
     with pytest.raises(InvalidMediaError, match="Could not read video.*broken.mp4"):
         probe(corrupt)
+
+
+def test_sample_flash_and_beep_timing(ffmpeg: Path, sample_video: Path) -> None:
+    """Compare full-frame brightness and audio peaks in 1/12 second windows."""
+    from array import array
+
+    command = [str(ffmpeg), "-v", "error", "-i", str(sample_video)]
+    brightness = subprocess.check_output(
+        [*command, "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"], shell=False
+    )
+    pcm = array(
+        "h",
+        subprocess.check_output(
+            [*command, "-ar", "48000", "-ac", "1", "-f", "s16le", "-"], shell=False
+        ),
+    )
+    for second in (2, 6, 10):
+        frame = second * 12
+        assert brightness[frame - 1] < 220 < brightness[frame]
+        start = second * 48000
+        assert max(map(abs, pcm[start - 4000 : start])) < 1000
+        assert max(map(abs, pcm[start : start + 4000])) > 2000
