@@ -78,7 +78,37 @@ def main() -> int:
         action="store_true",
         help="Emit one JSON object per progress update",
     )
+    for command, description in (
+        ("proof", "Render the current edit with burned-in captions"),
+        ("approve", "Verify and approve a full proof"),
+        ("export", "Copy the approved proof with SRT and JSON sidecars"),
+    ):
+        action = subcommands.add_parser(command, help=description)
+        action.add_argument("project", type=Path)
+        if command == "proof":
+            action.add_argument(
+                "--quick", action="store_true", help="Render a 540x960 preview"
+            )
+        elif command == "approve":
+            action.add_argument("--revision", required=True, type=int)
+        else:
+            action.add_argument("-o", "--output-dir", type=Path)
     args = parser.parse_args()
+    if args.command in {"proof", "approve", "export"}:
+        from . import application
+
+        try:
+            if args.command == "proof":
+                result = application.proof(args.project, quick=args.quick)
+            elif args.command == "approve":
+                result = application.approve(args.project, args.revision)
+            else:
+                result = application.export(args.project, args.output_dir)
+        except (OSError, ValueError, RuntimeError, MediaError) as exc:
+            print(f"klipper {args.command}: {exc}", file=sys.stderr)
+            return 1
+        print(result.model_dump_json())
+        return 0
     if args.command == "doctor":
         return _run_doctor()
     if args.command == "transcribe":

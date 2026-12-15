@@ -15,6 +15,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Render quick and full captioned proofs, approve the current revision, and export verified MP4 copies with clip-relative SRT subtitles and JSON receipts.
+
 - Merge user and project name dictionaries and archive the previous revision on forced retranscription.
 
 - Python 3.11 package and `klipper` command with version reporting and a placeholder `doctor` command.

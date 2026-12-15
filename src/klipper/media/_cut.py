@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
@@ -28,10 +29,13 @@ class RenderSpec:
     crf: int = DEFAULT_CRF
     vf_extra: str | None = None
     video_index: int = 0
+    target_lufs: float | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source", Path(self.source).absolute())
         object.__setattr__(self, "range", Range.model_validate(self.range))
+        if self.target_lufs is not None and not -70 <= self.target_lufs <= -5:
+            raise MediaError("Loudness target must be between -70 and -5 LUFS.")
         if self.layout != "fit":
             raise MediaError("Only fit layout is supported.")
         if len(self.size) != 2 or any(
@@ -45,6 +49,10 @@ class RenderSpec:
     def render_key(self) -> str:
         """Return the SHA-256 of the canonical recipe, excluding the output path."""
         payload = asdict(self)
+        if self.target_lufs is None:
+            del payload["target_lufs"]
+        else:
+            payload["normalization"] = "loudnorm-offset-v1"
         payload["source"] = str(self.source)
         payload["range"] = self.range.model_dump()
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
@@ -53,6 +61,40 @@ class RenderSpec:
 
 def _seconds(milliseconds: int) -> str:
     return f"{milliseconds // 1000}.{milliseconds % 1000:03}"
+
+
+def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
+    """Measure the same trimmed samples before applying loudnorm's gain correction."""
+    base = f"{trim},loudnorm=I={target}:TP=-1"
+    result = run_tool(
+        find_tool("ffmpeg"),
+        [
+            "-hide_banner",
+            "-nostats",
+            "-xerror",
+            *inputs,
+            "-map",
+            f"0:{stream}",
+            "-af",
+            f"{base}:print_format=json",
+            "-f",
+            "null",
+            "-",
+        ],
+    )
+    if result.returncode:
+        raise MediaError(f"Could not measure clip loudness: {result.stderr.strip()}")
+    try:
+        report, _ = json.JSONDecoder().raw_decode(
+            result.stderr[result.stderr.rindex("{") :]
+        )
+        offset = float(report["target_offset"])
+    except (ValueError, KeyError, TypeError) as exc:
+        raise MediaError("FFmpeg returned no loudness measurement.") from exc
+    # Silence and very short intervals have no finite integrated loudness.
+    if not math.isfinite(offset):
+        return trim
+    return f"{base}:offset={offset},aresample=48000"
 
 
 def encode_fit(
@@ -70,6 +112,21 @@ def encode_fit(
     )
     if spec.vf_extra:
         fit = f"{fit},{spec.vf_extra}"
+    inputs = [
+        # Shift the container origin to zero while preserving stream PTS offsets.
+        "-copyts",
+        "-start_at_zero",
+        "-protocol_whitelist",
+        "file",
+        "-ss",
+        _seconds(max(0, interval.start_ms - 1000)),
+        "-noaccurate_seek",
+        "-i",
+        str(spec.source),
+    ]
+    audio_filter = f"atrim=start={start}:end={end},asetpts=PTS-{start}/TB"
+    if spec.target_lufs is not None:
+        audio_filter = _normalize(inputs, audio_stream, audio_filter, spec.target_lufs)
     result = run_tool(
         find_tool("ffmpeg"),
         [
@@ -78,16 +135,7 @@ def encode_fit(
             "error",
             "-xerror",
             "-y",
-            # Shift the container origin to zero while preserving stream PTS offsets.
-            "-copyts",
-            "-start_at_zero",
-            "-protocol_whitelist",
-            "file",
-            "-ss",
-            _seconds(max(0, interval.start_ms - 1000)),
-            "-noaccurate_seek",
-            "-i",
-            str(spec.source),
+            *inputs,
             "-map",
             f"0:{video_stream}",
             "-map",
@@ -101,7 +149,7 @@ def encode_fit(
             "-vf",
             f"trim=start={start}:end={end},setpts=PTS-{start}/TB,{fit}",
             "-af",
-            f"atrim=start={start}:end={end},asetpts=PTS-{start}/TB",
+            audio_filter,
             "-t",
             _seconds(interval.end_ms - interval.start_ms),
             "-fps_mode:v",
