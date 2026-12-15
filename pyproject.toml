@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.11,<3.12"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = []
+dependencies = ["pydantic>=2,<3"]
 
 [project.urls]
 Repository = "https://github.com/kayraozerk/klipper-tr"

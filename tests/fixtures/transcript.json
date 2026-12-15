@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "project_id": "12ae9c47-573b-430c-94af-5a50d603ba89",
+  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "model_id": "synthetic-model",
+  "model_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "engine_version": "0.0.0",
+  "language": "en",
+  "cache_key": "synthetic-cache",
+  "words": [
+    {"id": "w1", "range": {"start_ms": 100, "end_ms": 1000}, "text": "Hello."},
+    {"id": "w2", "range": {"start_ms": 1000, "end_ms": 2000}, "text": "Welcome."}
+  ],
+  "sentences": [
+    {
+      "id": "s1",
+      "range": {"start_ms": 100, "end_ms": 1000},
+      "text": "Hello.",
+      "word_ids": ["w1"],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s2",
+      "range": {"start_ms": 1000, "end_ms": 2000},
+      "text": "Welcome.",
+      "word_ids": ["w2"],
+      "complete": true,
+      "flags": []
+    }
+  ]
+}
