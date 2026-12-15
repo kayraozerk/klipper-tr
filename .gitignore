@@ -21,6 +21,8 @@ logs/
 /media/
 /models/
 /projects/
+*.klipper/
+projeler/
 /exports/
 /cache/
 /project.json

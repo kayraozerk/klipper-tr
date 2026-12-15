@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -192,6 +193,8 @@ def test_cli_export(
     result = run("export", "-o", str(folder))
     video = Path(result["path"])
     _visible(video, 0.4)
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}_[^_]+_c\d+", video.stem)
+    assert video.stem.endswith("_c1")
     assert video.read_bytes() == Path(full["path"]).read_bytes()
     assert (
         hashlib.sha256(video.read_bytes()).hexdigest()
@@ -206,6 +209,7 @@ def test_cli_export(
         "model_id": "synthetic-model",
         "model_sha256": "b" * 64,
         "candidate_id": "c1",
+        "approval": "manual",
         "permission": project.permission.model_dump(),
         "range": project.edit.range.model_dump(),
         "source_sha256": project.source_sha256,

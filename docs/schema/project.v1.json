@@ -438,6 +438,39 @@
       ],
       "title": "Source",
       "type": "object"
+    },
+    "UIState": {
+      "additionalProperties": false,
+      "description": "Resume review at a position on the source timeline.",
+      "properties": {
+        "candidate_id": {
+          "minLength": 1,
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "position_ms": {
+          "minimum": 0,
+          "title": "Position Ms",
+          "type": "integer"
+        },
+        "include_question": {
+          "default": false,
+          "title": "Include Question",
+          "type": "boolean"
+        },
+        "context_ms": {
+          "default": 10000,
+          "minimum": 0,
+          "title": "Context Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "position_ms"
+      ],
+      "title": "UIState",
+      "type": "object"
     }
   },
   "additionalProperties": false,
@@ -514,6 +547,17 @@
       },
       "title": "Exports",
       "type": "array"
+    },
+    "ui_state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/UIState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

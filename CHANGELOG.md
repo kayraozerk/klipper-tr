@@ -5,6 +5,23 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- `klipper auto` resumes the existing project for the same recording (matched by SHA-256) and skips already exported clips. `--fresh` starts a new project.
+- Auto exports are named `<date>_<recording>_c<n>` and the JSON receipt records `"approval": "auto"` (`"manual"` after human approval).
+
+### Changed
+
+- Verbal nouns such as `gelmesini` or `yapılmasının` and bare titles such as `Bey` or `Dr` no longer raise warnings.
+- The `klipper auto` summary condenses warnings per kind, shows file names with the output folder once, and reminds you to watch auto-approved clips.
+- Every `init`, `suggest`, `review`, `measure`, `bench`, `proof`, `approve` and `export` argument now has help text.
+- Permission and disk-full errors are reported in Turkish without raw errno text.
+
+### Fixed
+
+- `klipper suggest` exits with status 1 when the project has no transcript.
+- `klipper init` rejects recordings without audio or with only silent audio.
+
 ## [0.2.0] - 2026-12-16
 
 ### Added

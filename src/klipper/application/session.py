@@ -1,0 +1,308 @@
+"""Initialize projects, select clips, and record review sessions."""
+
+import csv
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from io import StringIO
+from itertools import count
+from pathlib import Path
+from uuid import uuid4
+
+from klipper import render, selection, store
+from klipper.domain import (
+    SCHEMA_VERSION,
+    Candidate,
+    Edit,
+    Permission,
+    Project,
+    Range,
+    Source,
+    UIState,
+)
+from klipper.media import (
+    MediaError,
+    MissingAudioError,
+    SilentAudioError,
+    check_audio,
+    probe,
+)
+
+from .recipe import digest
+
+
+def initialize(
+    video: Path,
+    permission: Permission,
+    *,
+    section: Range | None = None,
+    projects_dir: Path | None = None,
+) -> Path:
+    """Create a fresh project referencing the original, unmodified video."""
+    video = video.expanduser().absolute()
+    info = probe(video)
+    try:
+        check_audio(video, info)
+    except MissingAudioError as exc:
+        raise ValueError(
+            f"'{video.name}' dosyasında ses izi yok. Sesli bir video seçin."
+        ) from exc
+    except SilentAudioError as exc:
+        raise ValueError(
+            f"'{video.name}' dosyasındaki ses tamamen sessiz. Sesi duyulan bir video seçin."
+        ) from exc
+    project = Project(
+        schema_version=SCHEMA_VERSION,
+        project_id=uuid4(),
+        source_sha256=digest(video),
+        source=Source(
+            path=str(video),
+            duration_ms=info.duration_ms,
+            width=info.width,
+            height=info.height,
+            rotation_deg=info.rotation,
+            video_index=info.video_stream_indices[0],
+            audio_index=info.audio_index,
+            section=section or Range(start_ms=0, end_ms=info.duration_ms),
+        ),
+        permission=permission,
+    )
+    directory = projects_dir if projects_dir is not None else video.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    extension = "" if projects_dir is not None else ".klipper"
+    for number in count(1):
+        suffix = f"_{number}" if number > 1 else ""
+        folder = directory / f"{video.stem}{suffix}{extension}"
+        try:
+            folder.mkdir()
+        except FileExistsError:
+            continue
+        store.save_project(folder, project)
+        return folder
+
+
+def find_project(projects_dir: Path, video: Path) -> Path | None:
+    """Find the first project in a folder created from the same video bytes."""
+    if not projects_dir.is_dir():
+        return None
+    fingerprint = digest(video.expanduser().absolute())
+    for folder in sorted(projects_dir.iterdir()):
+        try:
+            if store.open_project(folder).source_sha256 == fingerprint:
+                return folder
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return None
+
+
+def suggest(folder: Path) -> selection.SelectionResult | None:
+    """Persist current proposals, preserving manually created candidates."""
+    before = store.open_project(folder)
+    transcript = store.load_transcript(folder)
+    if transcript is None:
+        return None
+    result = selection.select_candidates(transcript, before.annotations)
+    candidates = [
+        *result.candidates,
+        *(c for c in before.candidates if c.origin == "manuel"),
+    ]
+    ids = {candidate.id for candidate in candidates}
+    project = before.model_copy(update={"candidates": candidates})
+    if project.edit and project.edit.candidate_id not in ids:
+        project.edit = None
+    if project.ui_state and project.ui_state.candidate_id not in ids:
+        project.ui_state = None
+    store.save_project(folder, project, expected=before)
+    return result
+
+
+def _with_edit(project: Project, candidate: Candidate, interval: Range) -> Project:
+    edit = project.edit
+    if (
+        edit is not None
+        and edit.candidate_id == candidate.id
+        and edit.range == interval
+    ):
+        return project.model_copy()
+    return project.model_copy(
+        update={
+            "edit": Edit(
+                candidate_id=candidate.id,
+                range=interval,
+                layout="fit",
+                protected_regions=[],
+                style_id="reels",
+                cues=[],
+            )
+        }
+    )
+
+
+def select_edit(folder: Path, candidate: Candidate) -> Project:
+    """Set a candidate as the current fit edit for full proof rendering."""
+    before = store.open_project(folder)
+    if candidate not in before.candidates:
+        raise ValueError("The candidate changed. Run suggest again.")
+    project = _with_edit(before, candidate, candidate.range)
+    project.ui_state = UIState(
+        candidate_id=candidate.id, position_ms=candidate.range.start_ms
+    )
+    return store.save_project(folder, project, expected=before)
+
+
+def _candidate(project: Project, reference: str | None) -> Candidate:
+    if reference is None:
+        if project.ui_state is None:
+            raise ValueError(
+                "Choose a candidate first. Run klipper suggest to list candidates."
+            )
+        reference = project.ui_state.candidate_id
+    for number, candidate in enumerate(project.candidates, 1):
+        if reference in (candidate.id, str(number)):
+            return candidate
+    raise ValueError(
+        f"Unknown candidate: {reference}. Run klipper suggest to list candidates."
+    )
+
+
+@dataclass(frozen=True)
+class Review:
+    """Context preview with both source and preview-relative playhead positions."""
+
+    path: Path
+    candidate: Candidate
+    interval: Range
+    context: Range
+    position_ms: int
+
+
+def review(
+    folder: Path,
+    reference: str | None,
+    *,
+    include_question: bool | None = None,
+    context_ms: int | None = None,
+    position_ms: int | None = None,
+) -> Review:
+    """Render a context clip and persist its selected source position."""
+    before = store.open_project(folder)
+    candidate = _candidate(before, reference)
+    state = before.ui_state
+    if state is not None and state.candidate_id != candidate.id:
+        state = None
+    if include_question is None:
+        include_question = state.include_question if state else False
+    if context_ms is None:
+        context_ms = state.context_ms if state else 10_000
+    interval = candidate.range
+    if include_question:
+        transcript = store.load_transcript(folder)
+        if transcript is None:
+            raise ValueError("Transcribe the project before including a question.")
+        interval = selection.range_with_question(
+            candidate, transcript, before.annotations
+        )
+    if (
+        not include_question
+        and before.edit
+        and before.edit.candidate_id == candidate.id
+        and (state is None or not state.include_question)
+    ):
+        interval = before.edit.range
+
+    source = before.source
+    context = Range(
+        start_ms=max(0, interval.start_ms - context_ms),
+        end_ms=min(source.duration_ms, interval.end_ms + context_ms),
+    )
+    if position_ms is None:
+        position_ms = state.position_ms if state else interval.start_ms
+        if not context.start_ms <= position_ms < context.end_ms:
+            position_ms = interval.start_ms
+    elif not context.start_ms <= position_ms < context.end_ms:
+        raise ValueError("Resume position must be inside the context preview.")
+
+    video = folder / source.path
+    info = probe(video)
+    if source.audio_index is None:
+        raise MediaError("The project has no selected audio stream.")
+    if digest(video) != before.source_sha256:
+        raise ValueError("Source SHA-256 mismatch.")
+    previews = folder / "cache" / "reviews"
+    previews.mkdir(parents=True, exist_ok=True)
+    path = render.cut(
+        video,
+        context,
+        previews / "context.mp4",
+        video_index=info.video_stream_indices.index(source.video_index),
+        audio_index=info.audio_stream_indices.index(source.audio_index),
+        size=(540, 960),
+        preset="ultrafast",
+    )
+    project = _with_edit(before, candidate, interval)
+    project.ui_state = UIState(
+        candidate_id=candidate.id,
+        position_ms=position_ms,
+        include_question=include_question,
+        context_ms=context_ms,
+    )
+    try:
+        store.save_project(folder, project, expected=before)
+    except (OSError, ValueError, RuntimeError):
+        path.unlink(missing_ok=True)
+        raise
+    return Review(path, candidate, interval, context, position_ms)
+
+
+def measure(
+    folder: Path,
+    *,
+    used: bool,
+    edits: int,
+    active_min: float,
+    total_min: float | None,
+    method: str,
+) -> Path:
+    """Append one pilot measurement, including projects with zero proposals."""
+    path = folder / "olcum.csv"
+    with store.file_lock(folder / ".measure.lock"):
+        project = store.open_project(folder)
+        try:
+            previous = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            previous = ""
+        with StringIO(newline="") as buffer:
+            writer = csv.writer(buffer, lineterminator="\n")
+            if not previous:
+                writer.writerow(
+                    (
+                        "timestamp_utc",
+                        "project_id",
+                        "candidate_id",
+                        "candidate_count",
+                        "method",
+                        "used",
+                        "edits",
+                        "active_min",
+                        "total_min",
+                    )
+                )
+            candidate_id = (
+                project.ui_state.candidate_id
+                if project.ui_state
+                else (project.edit.candidate_id if project.edit else "")
+            )
+            writer.writerow(
+                (
+                    datetime.now(UTC).isoformat(),
+                    project.project_id,
+                    candidate_id,
+                    len(project.candidates),
+                    method,
+                    "yes" if used else "no",
+                    edits,
+                    active_min,
+                    total_min,
+                )
+            )
+            store.atomic_write_text(path, previous + buffer.getvalue())
+    return path

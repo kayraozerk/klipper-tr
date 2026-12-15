@@ -8,10 +8,12 @@ from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 
-from .domain import Range
-from .media import MediaError
-from .media.doctor import doctor
-from .render import cut
+from klipper.domain import Range
+from klipper.media import MediaError
+from klipper.media.doctor import doctor
+from klipper.render import cut
+
+from . import session
 
 
 def _milliseconds(value: str) -> int:
@@ -84,18 +86,31 @@ def main() -> int:
         ("export", "Copy the approved proof with SRT and JSON sidecars"),
     ):
         action = subcommands.add_parser(command, help=description)
-        action.add_argument("project", type=Path)
+        action.add_argument("project", type=Path, help="Project folder")
         if command == "proof":
             action.add_argument(
                 "--quick", action="store_true", help="Render a 540x960 preview"
             )
         elif command == "approve":
-            action.add_argument("--revision", required=True, type=int)
+            action.add_argument(
+                "--revision",
+                required=True,
+                type=int,
+                help="Project revision to approve (must be the current one)",
+            )
         else:
-            action.add_argument("-o", "--output-dir", type=Path)
+            action.add_argument(
+                "-o",
+                "--output-dir",
+                type=Path,
+                help="Folder for the MP4, SRT and JSON files (default: ~/Movies/Klipper)",
+            )
+    session.add_commands(subcommands)
     args = parser.parse_args()
+    if args.command in session.COMMANDS:
+        return session.run(args)
     if args.command in {"proof", "approve", "export"}:
-        from . import application
+        from klipper import application
 
         try:
             if args.command == "proof":
@@ -112,7 +127,7 @@ def main() -> int:
     if args.command == "doctor":
         return _run_doctor()
     if args.command == "transcribe":
-        from .asr import Progress, transcribe
+        from klipper.asr import Progress, transcribe
 
         def report(event: Progress) -> None:
             if args.json_progress:

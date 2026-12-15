@@ -25,6 +25,12 @@ _NEGATIVE_INFLECTION = re.compile(
     r".{2,}(?:m[ae](?:[dy][ıiuü]|d[ae]n|y[ae]c[ae]k|mış|miş|s[ıi]n|z|m[ae]l[ıi])[a-zçğıöşü]*"
     r"|m[ıiuü]yor[a-zçğıöşü]*)"
 )
+# Verbal noun -ma/-me with possessive or case endings is not a negation:
+# gelmesini, yapılmasının, olmasına, beklemesi, düşmemizi.
+_VERBAL_NOUN = re.compile(
+    r".{2,}m[ae](?:s[ıi](?:n[ıi]|n[ıi]n|n[ae]|nd[ae]|nd[ae]n|yla|ndan)?"
+    r"|m[ıi]z(?:[ıi]|[ae]|d[ae]n|[ıi]n)?)"
+)
 # Bare -ma/-me also occurs in nouns. Limit standalone suffix matches
 # to common verb stems, including bare stems with a one-letter root.
 _BARE_NEGATIVE = re.compile(
@@ -37,6 +43,7 @@ _ADVICE = re.compile(
     r"|önerim|tavsiyem|öneririm|(?:al|yap|ed|deney|kullan)[ıiuü]n"
 )
 _CONTEXT_CUE = re.compile(r"^(?:evet|hayır|çünkü|bu yüzden|o yüzden)\b")
+_TITLES = {"bey", "hanım", "bay", "bayan", "dr", "prof", "dr.", "prof."}
 _UPPER = "A-ZÇĞİÖŞÜÂÎÛ"
 _LOWER = "a-zçğıöşüâîû"
 _NAME_WORD = rf"(?:[{_UPPER}][{_LOWER}]+|[{_UPPER}]{{2,}}|[{_UPPER}]\.)"
@@ -85,6 +92,8 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
                 if not rest:
                     continue
                 name = rest[0]
+        if all(_lower(part) in _TITLES for part in name.split()):
+            continue
         yield "kisi_kurum_adi", name
     matches = list(_WORD.finditer(text))
     words = [_lower(match[0]) for match in matches]
@@ -103,7 +112,10 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
         )
         if (
             word in _NEGATIVE_WORDS
-            or _NEGATIVE_INFLECTION.fullmatch(word)
+            or (
+                _NEGATIVE_INFLECTION.fullmatch(word)
+                and not _VERBAL_NOUN.fullmatch(word)
+            )
             or (not nominal and _BARE_NEGATIVE.fullmatch(word))
         ):
             yield "olumsuzluk", match[0]

@@ -168,24 +168,15 @@ def _is_duplicate(window: _Window, other: _Window) -> bool:
     return bool(union) and 5 * len(window.words & other.words) >= 4 * len(union)
 
 
-def select_candidates(
+def _lines(
     transcript: Transcript,
-    annotations: Iterable[Annotation] = (),
-    topics: Iterable[str] = (),
-) -> SelectionResult:
-    """Choose up to three whole-sentence clips on the source timeline.
-
-    Question punctuation and known speaker changes delimit exchanges. Long
-    answers allow excerpts bounded by complete sentences. Topic phrases match corrected text or editorial topic labels.
-    """
+    annotations: Iterable[Annotation],
+    topics: Iterable[str],
+) -> list[_Line]:
     annotations_by_id = {item.sentence_id: item for item in annotations}
     topic_words = {words for topic in topics if (words := tokens(topic))}
-    sentences = transcript.sentences
-    if not sentences:
-        return SelectionResult([], ["Dökümde cümle yok."])
-
     lines: list[_Line] = []
-    for sentence in sentences:
+    for sentence in transcript.sentences:
         annotation = annotations_by_id.get(sentence.id)
         text = sentence.text
         if annotation is not None and annotation.corrected_text is not None:
@@ -207,6 +198,52 @@ def select_candidates(
                 tuple(context_flags(text)),
             )
         )
+    return lines
+
+
+def range_with_question(
+    candidate: Candidate, transcript: Transcript, annotations: Iterable[Annotation]
+) -> Range:
+    """Extend a candidate to its question and enforce the selection duration."""
+    lines = _lines(transcript, annotations, ())
+    sentences = transcript.sentences
+    first = next(
+        (
+            i
+            for i, sentence in enumerate(sentences)
+            if sentence.id in candidate.sentence_ids
+        ),
+        None,
+    )
+    exchanges = _exchanges(lines, [sentence.complete for sentence in sentences])
+    if first is None or first not in exchanges:
+        raise ValueError("No associated question was found for this candidate.")
+    start = min(
+        candidate.range.start_ms,
+        sentences[exchanges[first].question_start].range.start_ms,
+    )
+    end = candidate.range.end_ms
+    if not _MIN_DURATION_MS <= end - start <= _MAX_DURATION_MS:
+        raise ValueError(
+            "Candidate eliminated: including the question exceeds the 30–60 second duration limits."
+        )
+    return Range(start_ms=start, end_ms=end)
+
+
+def select_candidates(
+    transcript: Transcript,
+    annotations: Iterable[Annotation] = (),
+    topics: Iterable[str] = (),
+) -> SelectionResult:
+    """Choose up to three whole-sentence clips on the source timeline.
+
+    Question punctuation and known speaker changes delimit exchanges. Long
+    answers allow excerpts bounded by complete sentences. Topic phrases match corrected text or editorial topic labels.
+    """
+    sentences = transcript.sentences
+    if not sentences:
+        return SelectionResult([], ["Dökümde cümle yok."])
+    lines = _lines(transcript, annotations, topics)
     complete = [
         sentence.complete and bool(line.words)
         for sentence, line in zip(sentences, lines, strict=True)
