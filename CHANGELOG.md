@@ -5,14 +5,17 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 ### Added
 
-- `klipper auto` resumes the existing project for the same recording (matched by SHA-256) and skips already exported clips. `--fresh` starts a new project.
+- `klipper auto`: one command that creates a project, transcribes, proposes candidates, exports up to three captioned clips with SRT files and JSON receipts. It resumes an interrupted run, matches the existing project by the recording's SHA-256 and skips already exported clips. `--fresh` starts a new project.
+- `klipper init`, `suggest`, `review`, `measure` and `bench` commands for the step-by-step workflow, pilot measurements (`olcum.csv`) and offline benchmarking.
 - Auto exports are named `<date>_<recording>_c<n>` and the JSON receipt records `"approval": "auto"` (`"manual"` after human approval).
 
 ### Changed
 
-- Verbal nouns such as `gelmesini` or `yapılmasının` and bare titles such as `Bey` or `Dr` no longer raise warnings.
+- Candidate selection finds windows inside long answers and refines Turkish warnings. Verbal nouns such as `gelmesini` or `yapılmasının` and bare titles such as `Bey` or `Dr` no longer raise warnings.
 - The `klipper auto` summary condenses warnings per kind, shows file names with the output folder once, and reminds you to watch auto-approved clips.
 - Every `init`, `suggest`, `review`, `measure`, `bench`, `proof`, `approve` and `export` argument now has help text.
 - Permission and disk-full errors are reported in Turkish without raw errno text.
@@ -62,6 +65,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables.
 - Captions keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px and skip punctuation when highlighting speech.
 
-[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/kayraozerk/klipper-tr/releases/tag/v0.1.0

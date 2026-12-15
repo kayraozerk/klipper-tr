@@ -1,0 +1,145 @@
+# Klipper kullanım kılavuzu
+
+Bu kılavuz, uzun bir Türkçe konuşma kaydından altyazılı dikey klipler üretmeyi adım adım anlatır. Teknik bilgi gerekmez. Komutları Terminal uygulamasına (Launchpad, Diğer, Terminal) yapıştırıp Enter'a basmanız yeterlidir. Kılavuz Apple Silicon (M1 ve sonrası) işlemcili Mac içindir.
+
+## 1. Gerekenler
+
+[Homebrew](https://brew.sh) kurulu olmalı. Sonra şunu çalıştırın:
+
+```sh
+brew install ffmpeg uv git
+```
+
+- `ffmpeg`: video ve ses işleme.
+- `uv`: Klipper'ın Python ortamını kurar.
+- `git`: Klipper'ı indirir.
+
+## 2. Kurulum
+
+```sh
+git clone https://github.com/kayraozerk/klipper-tr.git
+cd klipper-tr
+uv sync --group asr
+```
+
+Sonraki komutların hepsini bu `klipper-tr` klasöründe çalıştırın.
+
+## 3. Modeli bir kez indirin
+
+Konuşma tanıma modeli yaklaşık 1,5 GB'tır. Bu adım internet gerektirir ve yalnızca bir kez yapılır.
+
+```sh
+uv run hf download mlx-community/whisper-large-v3-turbo
+```
+
+## 4. Ortamı kontrol edin
+
+```sh
+uv run klipper doctor
+```
+
+Tablodaki her satır `OK` olmalıdır. Bir satır `OK` değilse "Solution" sütunundaki yönergeye bakın veya 9. bölüme geçin.
+
+## 5. Klip üretin
+
+```sh
+uv run klipper auto ~/Desktop/video.mp4
+```
+
+Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anları önerir ve her biri için altyazılı klip üretir. Aynı bilgisayarda, internet olmadan çalışır. Kısa bir röportaj birkaç on saniye sürer; uzun kayıtlar daha uzun sürer. İkinci kez çalıştırırsanız önbellek sayesinde birkaç saniyede biter.
+
+**Çıktılar nereye gider?** Varsayılan çıktı klasörü `~/Movies/Klipper` yani Film klasörünüzdeki `Klipper` klasörüdür. Başka bir yer için `--out` kullanın. Proje çalışma dosyaları bunun altındaki `projeler` klasöründe tutulur (`~/Movies/Klipper/projeler`).
+
+Her klip için üç dosya oluşur. Dosya adı `<tarih>_<kayıt adı>_c<sıra>` biçimindedir, örneğin `2026-12-16_video_c1`:
+
+- `.mp4`: altyazılı, 1080×1920 dikey klip. Sesi -14 LUFS'a normalleştirilmiştir.
+- `.srt`: klibin altyazı dosyası. Zamanlar sıfırdan başlar; başka bir programda altyazıyı düzenlemek veya yüklemek için kullanılır.
+- `.json`: makbuz. Kaynak kaydın izi, kullanılan aralık, model ve onay türü (`"approval": "auto"`) burada yazar.
+
+Aynı ad doluysa dosya adlarının sonuna `_2`, `_3` eklenir; mevcut dosyaların üzerine yazılmaz.
+
+## 6. Özet tabloyu okuma
+
+İş bitince şuna benzer bir tablo görürsünüz:
+
+```text
+Aday  Zaman                         Puan  Uyarılar     Çıktı
+1     00:00:12.000–00:00:58.000     14    olumsuzluk×1  2026-12-16_video_c1.mp4
+```
+
+- **Aday**: önerilen klibin sırası. En iyi öneri 1'dir.
+- **Zaman**: klibin kaydın neresinde olduğu (saat:dakika:saniye).
+- **Puan**: önerinin kural tabanlı puanı. Yüksek olan daha iyi bir aday demektir; kesin kalite ölçüsü değildir.
+- **Uyarılar**: izlerken dikkat etmeniz gereken noktalar:
+  - *Olumsuzluk*: cümlede "değil", "yok", "hayır" gibi bir olumsuzluk var. Klip bağlamdan kopunca anlam tersine dönebilir.
+  - *Tavsiye*: konuşmacı bir öneri veriyor ("şunu yapın"). Tavsiye olarak paylaşılması sorumluluk doğurabilir.
+  - *Kişi veya kurum adı*: bir kişi ya da kurum anılıyor. Adın doğru yazıldığını ve anılan kişinin bu bağlamda paylaşılmasının uygun olduğunu kontrol edin.
+  - *Soru eksik*: cevap, sorusu olmadan başlıyor. Klip bağlamsız ya da anlaşılmaz olabilir.
+  - `×2` gibi bir ek, aynı uyarının iki kez bulunduğunu gösterir.
+- **Çıktı**: oluşan MP4'ün adı. "Dışa aktarılamadı" yazıyorsa o aday için bir hata oluşmuştur; ekranda hata mesajı görünür.
+
+**Klibi neden paylaşmadan izlemelisiniz?** `klipper auto` klipleri sizin yerinize otomatik onaylar. Konuşma tanıma özel isimleri ve sayıları yanlış yazabilir, kural tabanlı aday seçimi gerçek yayınlarda henüz ölçülmedi. Her klibi baştan sona izleyin, altyazıyı kontrol edin, ancak ondan sonra paylaşın.
+
+## 7. Sık kullanılan seçenekler
+
+| Seçenek | Ne yapar |
+| --- | --- |
+| `--max 1` | En fazla kaç klip üretileceğini belirler (1, 2 veya 3; varsayılan 3). |
+| `--out ~/Desktop/klipler` | Çıktıları başka bir klasöre yazar. |
+| `--fresh` | Aynı kayıt için var olan projeyi kullanmak yerine baştan yeni proje başlatır. |
+| `--model mlx-community/whisper-small-mlx` | Başka bir Hugging Face modeli kullanır (varsayılan: `mlx-community/whisper-large-v3-turbo`). Küçük (small) modeller hızlıdır ama sayılarda ve adlarda daha çok hata yapar. Modeli önce 3. bölümdeki gibi indirmeniz gerekir. |
+| `--no-use-permission` | Kaydın sahibinin bu klibin kullanımına izin vermediğini işaretler (varsayılan: izin var). |
+| `--demo-permission` | Klibin tanıtımlarda kullanılmasına izin verildiğini işaretler (varsayılan: hayır). |
+
+Örnek: `uv run klipper auto ~/Desktop/video.mp4 --max 1 --out ~/Desktop/klipler`
+
+## 8. Elle akış
+
+Adım adım ve kendiniz onaylayarak ilerlemek isterseniz:
+
+```sh
+# 1. Proje oluştur (kaydın yanında VIDEO.klipper klasörü açılır)
+uv run klipper init ~/Desktop/video.mp4 --use-permission
+# Kaydın yalnızca bir bölümü için: --section 10:00-25:00
+
+# 2. Konuşmayı yazıya dök
+uv run klipper transcribe ~/Desktop/video.klipper
+
+# 3. Adayları listele
+uv run klipper suggest ~/Desktop/video.klipper
+
+# 4. Bir adayı önizle (aday kimliği veya satır numarası)
+uv run klipper review ~/Desktop/video.klipper 1
+
+# 5. Prova üret: önce hızlı, sonra tam
+uv run klipper proof ~/Desktop/video.klipper --quick
+uv run klipper proof ~/Desktop/video.klipper
+
+# 6. Tam provayı izleyin, sonra onaylayın (3 yerine proof'un bildirdiği revizyonu yazın)
+uv run klipper approve ~/Desktop/video.klipper --revision 3
+
+# 7. Dışa aktar (isteğe bağlı: -o KLASÖR, varsayılan ~/Movies/Klipper)
+uv run klipper export ~/Desktop/video.klipper
+```
+
+`review` için `--include-question` (klibi görüşmecinin sorusundan başlatır), `--context SANİYE` (iki yandaki bağlam) ve `--at KONUM` (önizleme konumunu kaydeder) seçenekleri vardır. Yalnızca en son tam prova onaylanabilir.
+
+Pilot ölçümü kaydetmek için (`olcum.csv` dosyasına satır ekler):
+
+```sh
+uv run klipper measure ~/Desktop/video.klipper --used yes --edits 2 --active-min 6
+```
+
+## 9. Sorun giderme
+
+- **`doctor` bir satırda hata veriyor.** "Solution" sütunundaki yönergeyi uygulayın. Altyazı (`libass/subtitles`) satırı hata verirse `brew install ffmpeg-full` kurun ve `$(brew --prefix ffmpeg-full)/bin` dizinini `PATH`'e ekleyin. Disk doluysa yer açın.
+- **"Missing or incomplete local model ..." mesajı.** Model indirilmemiş ya da yarım kalmış. İnternete bağlıyken 3. bölümdeki `hf download` komutunu yeniden çalıştırın.
+- **"Ses izi yok" / "ses tamamen sessiz".** Seçtiğiniz videoda duyulan bir konuşma yok. Sesli bir video seçin.
+- **"Uygun aday bulunamadı."** Klipper, kuralları sağlayan bir bölüm bulamadı; ekranda nedenleri listelenir. Daha uzun, konuşma ağırlıklı bir kayıt deneyin.
+- **Yarıda kesildi (Ctrl-C, uyku, elektrik).** Aynı komutu tekrar çalıştırın; biten bölümler ve klipler yeniden yapılmaz, kaldığı yerden sürer.
+- **"Bu kayıt için başka ayarlarla döküm var."** Aynı kayıt başka bir modelle yazıya dökülmüş. Yeni proje için `--fresh` kullanın.
+- **İzin veya disk dolu hataları.** Çıktı klasörünüze yazma izniniz ve yeterli boş alanınız olduğundan emin olun.
+
+## 10. Gizlilik
+
+Her şey bilgisayarınızda çalışır. Model indirildikten sonra internet gerekmez; kaydınız ve klipleriniz hiçbir yere gönderilmez. Klipper bir yere paylaşım yapmaz. Yalnızca kendinizin olan veya düzenleme izniniz bulunan içerikleri kullanın.

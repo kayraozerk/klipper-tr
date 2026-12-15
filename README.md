@@ -10,8 +10,24 @@
 
 Klipper aims to turn long Turkish broadcasts into captioned vertical clips on your own computer.
 
-**v0.2.0** — Offline Turkish transcription, captioned proofs, approval and export work from the
-command line on Apple Silicon. There is no GUI yet, and clip suggestions are not wired into the CLI.
+**v0.3.0** — `klipper auto` turns a Turkish recording into captioned vertical clips with one command
+on Apple Silicon, fully offline after a one-time model download. There is no GUI yet. Watch every
+clip before sharing it, because `auto` approves clips automatically.
+
+## Quick start
+
+On macOS with Apple Silicon and [Homebrew](https://brew.sh):
+
+```sh
+brew install ffmpeg uv git
+git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
+uv sync --group asr
+uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs internet
+uv run klipper auto ~/Desktop/video.mp4
+```
+
+Clips, SRT files and JSON receipts go to `~/Movies/Klipper` (use `--out` to change it).
+A step-by-step guide in Turkish is in [docs/kullanim.md](docs/kullanim.md).
 
 ## Why Klipper?
 
@@ -25,8 +41,9 @@ Klipper does not publish clips. Use recordings you own or have permission to edi
 | --- | --- | --- |
 | v0.1.0 | Package, CLI, project files, media checks, `klipper cut` | Released |
 | v0.2.0 | Offline Turkish transcription, proof, approve and export (fit layout) | Released |
-| v0.3.0 | Clip suggestions in the CLI and `klipper auto` | Next |
-| Later | Desktop review, other framing modes | Planned |
+| v0.3.0 | Clip suggestions in the CLI, `klipper auto`, pilot measurements | Released |
+| v0.4 | Framing modes and templates | Next |
+| v0.5 | Desktop review (GUI) | Planned |
 
 ## Install from source
 
