@@ -43,6 +43,8 @@ def _word_phases(
     intervals = []
     for line in cue.lines:
         for token in line:
+            if not any(char.isalnum() for char in token.text):
+                continue
             onset = max(start, (token.range.start_ms - origin + 9) // 10 * 10)
             finish = min(end, (token.range.end_ms - origin + 9) // 10 * 10)
             if onset < finish:
@@ -78,7 +80,8 @@ def _ass_text(cue: CaptionCue, track: CaptionTrack, active: Token | None) -> str
                 word = rf"{{\1c{_ass_color(highlight)}&}}{word}{{\1c{text_color}&}}"
             words.append(word if index == 0 or token.joined else " " + word)
         lines.append("".join(words))
-    tags = rf"{{\pos({CENTER_X},{style.anchor_y})\fs{cue.font_size}}}"
+    weight = "" if style.font.kalinlik == 700 else rf"\b{style.font.kalinlik}"
+    tags = rf"{{\pos({CENTER_X},{style.anchor_y})\fs{cue.font_size}{weight}}}"
     return tags + r"\N".join(lines)
 
 
@@ -102,7 +105,7 @@ def render_ass(track: CaptionTrack) -> str:
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, "
         "ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
         "MarginL, MarginR, MarginV, Encoding",
-        f"Style: Caption,{style.font.aile},{style.font.boyut},{primary},{primary},"
+        f"Style: Caption,{style.font.ass_family},{style.font.boyut},{primary},{primary},"
         f"{border},{background},-1,0,0,0,100,100,0,0,{3 if colors.kutu else 1},"
         f"{style.altyazi.kontur_px},0,2,0,0,0,1",
         "",

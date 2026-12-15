@@ -20,17 +20,23 @@ class _Config(BaseModel):
 
 
 class Font(_Config):
-    """Inter Bold and its caption size in pixels."""
+    """Inter weight and caption size in pixels."""
 
     aile: Literal["Inter"]
-    kalinlik: Literal[700]
+    kalinlik: Annotated[int, Field(ge=1, le=1000)]
     boyut: Annotated[int, Field(ge=64, le=72)]
-    dizin: Annotated[str, Field(min_length=1)]
+    dizin: Annotated[str, Field(min_length=1)] = "fonts/"
+
+    @property
+    def ass_family(self) -> str:
+        """Select the static face explicitly for libass font providers."""
+        return "Inter ExtraBold" if self.kalinlik >= 750 else self.aile
 
     @property
     def path(self) -> Path:
         """Find the font using a packaged or explicit directory."""
-        return _ASSETS / self.dizin / "Inter-Bold.ttf"
+        face = "ExtraBold" if self.kalinlik >= 750 else "Bold"
+        return _ASSETS / self.dizin / f"Inter-{face}.ttf"
 
 
 class Colors(_Config):
@@ -78,6 +84,11 @@ class CaptionStyle(_Config):
     ust_bant: UpperBand
     logo: None = None
     ses: Audio
+
+    @property
+    def fontsdir(self) -> Path:
+        """Return the fontsdir argument for FFmpeg's ASS filter."""
+        return self.font.path.parent
 
     @property
     def anchor_y(self) -> int:

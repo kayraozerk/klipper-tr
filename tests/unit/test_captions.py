@@ -86,7 +86,9 @@ def test_pixels_wrap_and_fit_indivisible_words():
     )
     assert track.cues[0].text == f"{reference}\n{reference}"
     small = track.cues[1]
-    assert small.text == oversized
+    assert "".join(cue.text.replace("\n", "") for cue in track.cues[1:]) == oversized
+    assert len(small.lines) == 2
+    assert all(cue.font_size >= 48 for cue in track.cues)
     assert "reduced_font_size" in small.flags
 
     outline = track.style.altyazi.kontur_px
@@ -209,3 +211,66 @@ def test_ass_matches_golden_and_srt_starts_at_clip_origin(tmp_path):
     assert render_srt(reels).startswith("1\n00:00:00,000 --> ")
     assert "{IŞIK}" in render_srt(reels)
     assert "OUTSIDE" not in render_srt(reels)
+
+
+@pytest.mark.parametrize("preset", ["reels", "sade"])
+@pytest.mark.parametrize(
+    "amount",
+    [
+        "yüzde 25",
+        "%25",
+        "% 25",
+        "25 milyon",
+        "15 bin TL'lik",
+        "15 TL’ye",
+        "3 dakikalık",
+        "2026 yılında",
+        "3,5 milyon dolarlık",
+        "50 liralık",
+        "12 kişilik",
+        "5 milyarlık",
+        "yüzde 25 milyon",
+    ],
+)
+def test_inflected_amounts_are_indivisible(amount, preset):
+    from klipper.captions.layout import display_line, speech_units
+
+    pieces = ["Enflasyon", *amount.split(), "arttı"]
+    transcript = words(
+        *[(text, i * 450, (i + 1) * 450) for i, text in enumerate(pieces)]
+    )
+    clip = Range(start_ms=0, end_ms=3500)
+    style = load_style(preset)
+    expected = turkish_upper(amount) if style.altyazi.buyuk_harf else amount
+    units = speech_units(transcript, clip, style.altyazi.buyuk_harf)
+    assert [display_line(unit) for unit in units][1] == expected
+    track = build_cues(transcript, clip, style)
+    assert any(expected in line for cue in track.cues for line in cue.text.splitlines())
+
+
+def test_punctuation_has_no_highlight():
+    track = build_cues(
+        words(("—", 0, 200), ("Merhaba", 200, 920), (",", 920, 1050)),
+        Range(start_ms=0, end_ms=1400),
+    )
+    ass = render_ass(track)
+    assert ass.count(r"{\1c&H5EE4FF&}") == 1
+    assert r"{\1c&H5EE4FF&}MERHABA" in ass
+    assert "—" in ass and "," in track.cues[-1].text
+
+
+def test_numeric_weight_and_packaged_fontsdir(tmp_path):
+    style = load_style()
+    assert style.fontsdir == Path("fonts").resolve()
+    yaml = tmp_path / "extra.yaml"
+    original = Path("sablonlar/reels.yaml").read_text(encoding="utf-8")
+    yaml.write_text(
+        original.replace("700", "800").replace(", dizin: fonts/", ""), encoding="utf-8"
+    )
+    extra = load_style(yaml)
+    assert extra.fontsdir == style.fontsdir
+    assert ImageFont.truetype(extra.font.path, 68).getname()[1] == "ExtraBold"
+    clip = Range(start_ms=0, end_ms=1200)
+    ass = render_ass(build_cues(words(("Haber", 0, 1100)), clip, extra))
+    assert "Style: Caption,Inter ExtraBold," in ass
+    assert r"\b800" in ass

@@ -3,7 +3,7 @@
 import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
@@ -30,14 +30,18 @@ _CONJUNCTIONS = {
     "oysa",
 }
 _MAGNITUDES = {"bin", "milyon", "milyar", "trilyon", "kat"}
+_PREFIXES = {"$", "€", "£", "₺", "%", "yüzde"}
 _UNITS = set(
     "tl ₺ try usd $ eur € gbp £ dolar avro euro lira kuruş sterlin yüzde % "
     "g kg mg ton gram kilogram m cm mm km metre santimetre kilometre km/sa m/s "
     "m² m³ l ml litre saat dakika saniye gün hafta ay yıl hz khz mhz ghz w kw "
-    "mw v kv kwh derece °c °f ° adet kişi".split()
+    "mw v kv kwh derece °c °f ° adet kişi".replace("ı", "i").split()
 )
 _NUMBER = re.compile(r"[%₺$€£]?[+−-]?\d+(?:[.,:/]\d+)*[%₺$€£]?")
 _APOSTROPHES = ("'", "’", "ʼ")
+_SUFFIX = re.compile(
+    r"(?:l[ıiuü][kğ]|l[ae]r)?(?:[ns]?[ıiuü])?(?:[ny]?[ae]|n?[dt][ae]n?|n?[ıiuü]n)?$"
+)
 _PUNCTUATION = frozenset(",.!?:;…)]}»")
 
 
@@ -71,6 +75,18 @@ def _key(text: str) -> str:
     return text.casefold().replace("\u0307", "").strip(",.!?:;…()[]")
 
 
+def _amount_root(text: str) -> str:
+    """Match Turkish inflections without treating arbitrary prefixes as units."""
+    key = re.split("['’ʼ]", _key(text), maxsplit=1)[0]
+    # Uppercase I can represent the original Turkish dotless vowel.
+    key = key.replace("ı", "i")
+    for end in range(len(key), 1, -1):
+        root = key[:end]
+        if (root in _UNITS or root in _MAGNITUDES) and _SUFFIX.fullmatch(key[end:]):
+            return root
+    return key
+
+
 def _glued(text: str, previous: str) -> bool:
     return (
         all(character in _PUNCTUATION for character in text)
@@ -101,14 +117,16 @@ def speech_units(words: Sequence[Word], clip: Range, uppercase: bool) -> list[Un
         first = index
         key = _key(tokens[index].text)
         index += 1
-        if key in {"$", "€", "£", "₺", "%"} and index < len(tokens):
+        if key in _PREFIXES and index < len(tokens):
             key = _key(tokens[index].text)
             if _NUMBER.fullmatch(key):
                 index += 1
         if _NUMBER.fullmatch(key):
-            while index < len(tokens) and _key(tokens[index].text) in _MAGNITUDES:
+            while (
+                index < len(tokens) and _amount_root(tokens[index].text) in _MAGNITUDES
+            ):
                 index += 1
-            if index < len(tokens) and _key(tokens[index].text) in _UNITS:
+            if index < len(tokens) and _amount_root(tokens[index].text) in _UNITS:
                 index += 1
         while index < len(tokens) and tokens[index].joined:
             index += 1
@@ -173,9 +191,56 @@ def fit_phrase(units: Sequence[Unit], style: CaptionStyle, size: int) -> Layout 
     return best[1] if best is not None else None
 
 
-def fit_unit(unit: Unit, style: CaptionStyle) -> Layout:
-    """Reduce the size of a single oversized unit without splitting its text."""
-    low, high = 1, style.font.boyut
+_MIN_SIZE = 48
+
+
+def _wrap_unit(unit: Unit, style: CaptionStyle) -> list[Layout]:
+    """Wrap at word boundaries first, then split words wider than a full line."""
+    font = font_at(style.font.path, _MIN_SIZE)
+
+    def fits(line: Unit) -> bool:
+        return line_width(line, font, style.altyazi.kontur_px) <= SAFE_WIDTH
+
+    lines: list[Unit] = []
+    current: Unit = ()
+    for token in unit:
+        if current and not fits((*current, token)):
+            lines.append(current)
+            current = ()
+        while not fits((token,)):
+            low, high = 1, len(token.text)
+            while high - low > 1:
+                middle = (low + high) // 2
+                if fits((replace(token, text=token.text[:middle]),)):
+                    low = middle
+                else:
+                    high = middle
+            start, end = token.range.start_ms, token.range.end_ms
+            boundary = start + (end - start) * low // len(token.text)
+            if not start < boundary < end:
+                raise ValueError("word duration is too short for caption wrapping")
+            lines.append(
+                (
+                    replace(
+                        token,
+                        text=token.text[:low],
+                        range=Range(start_ms=start, end_ms=boundary),
+                    ),
+                )
+            )
+            token = Token(token.text[low:], Range(start_ms=boundary, end_ms=end), True)
+        current = (*current, token)
+    lines.append(current)
+    count = style.altyazi.max_satir
+    return [
+        Layout(tuple(lines[i : i + count]), _MIN_SIZE)
+        for i in range(0, len(lines), count)
+    ]
+
+
+def fit_unit(unit: Unit, style: CaptionStyle) -> list[Layout]:
+    """Shrink a unit to 48 px before resorting to forced wrapping."""
+    low, high = _MIN_SIZE, style.font.boyut
     best = None
     while low <= high:
         size = (low + high) // 2
@@ -185,8 +250,4 @@ def fit_unit(unit: Unit, style: CaptionStyle) -> Layout:
         else:
             best = layout
             low = size + 1
-    if best is None:
-        raise ValueError(
-            "an indivisible caption phrase cannot fit the Reels safe width"
-        )
-    return best
+    return [best] if best is not None else _wrap_unit(unit, style)

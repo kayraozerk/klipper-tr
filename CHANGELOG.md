@@ -28,4 +28,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Turkish Reels captions with per-word highlighting, a plain news preset, pixel-based wrapping, and timing and reading-speed warnings.
 - Clip-relative ASS and SRT export, validated YAML templates, and bundled Inter Bold.
 
+### Fixed
+
+- Keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px, and skip punctuation when highlighting speech.
+- Support numeric Inter weights, bundle ExtraBold, expose the renderer font directory, and resolve the font license link in wheels.
+
 [Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/51acd59...main

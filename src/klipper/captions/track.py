@@ -77,7 +77,7 @@ def _partition(
 ) -> list[Layout]:
     # Score from each possible boundary so a greedy split can't strand a final word.
     scores = {len(units): (0, 0, 0, 0, 0)}
-    choices: dict[int, tuple[int, Layout]] = {}
+    choices: dict[int, tuple[int, list[Layout]]] = {}
     for first in range(len(units) - 1, -1, -1):
         speech_start = units[first][0].range.start_ms
         words = 0
@@ -102,7 +102,9 @@ def _partition(
             if layout is None:
                 if len(phrase) != 1:
                     break
-                layout = fit_unit(phrase[0], style)
+                layouts = fit_unit(phrase[0], style)
+            else:
+                layouts = [layout]
 
             next_start = units[last][0].range.start_ms if last < len(units) else None
             deadline = clip.end_ms if next_start is None else next_start - gap
@@ -114,7 +116,7 @@ def _partition(
             )
             score = (
                 available < _MIN_DURATION,
-                layout.size != style.font.boyut,
+                layouts[0].size != style.font.boyut,
                 bool(awkward),
                 words == 1,
                 1,
@@ -122,13 +124,13 @@ def _partition(
             total = tuple(a + b for a, b in zip(score, scores[last], strict=True))
             if first not in scores or total < scores[first]:
                 scores[first] = total
-                choices[first] = last, layout
+                choices[first] = last, layouts
 
     result = []
     first = 0
     while first < len(units):
-        first, layout = choices[first]
-        result.append(layout)
+        first, layouts = choices[first]
+        result.extend(layouts)
     return result
 
 
@@ -190,7 +192,9 @@ def _schedule(
         earliest = end + gap
 
         duration = end - start
-        speech_text = " ".join(map(display_line, layout.lines))
+        speech_text = display_line(
+            tuple(token for line in layout.lines for token in line)
+        )
         speed = len(speech_text) * 1000 / duration
         flags: list[CaptionFlag] = []
         if speed > style.altyazi.max_kr_sn:
