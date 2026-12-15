@@ -233,6 +233,15 @@ class Export(_Model):
     verified: bool
 
 
+class UIState(_Model):
+    """Resume review at a position on the source timeline."""
+
+    candidate_id: Identifier
+    position_ms: Milliseconds
+    include_question: bool = False
+    context_ms: Milliseconds = 10_000
+
+
 class Project(_VersionedDocument):
     """The editable project document."""
 
@@ -244,6 +253,7 @@ class Project(_VersionedDocument):
     candidates: list[Candidate] = Field(default_factory=list)
     edit: Edit | None = None
     exports: list[Export] = Field(default_factory=list)
+    ui_state: UIState | None = None
 
     @model_validator(mode="after")
     def validate_content(self) -> Self:
@@ -256,6 +266,12 @@ class Project(_VersionedDocument):
         )
         if any(item.range.end_ms > self.source.duration_ms for item in self.candidates):
             raise ValueError("candidate range exceeds source duration_ms")
+        if self.ui_state is not None:
+            _require_references(
+                [self.ui_state.candidate_id], candidate_ids, "ui_state candidate_id"
+            )
+            if self.ui_state.position_ms > self.source.duration_ms:
+                raise ValueError("ui_state position exceeds source duration_ms")
         if self.edit is not None:
             _require_references(
                 [self.edit.candidate_id], candidate_ids, "edit candidate_id"

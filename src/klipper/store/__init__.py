@@ -187,11 +187,18 @@ def save_transcript(folder: Path, transcript: Transcript) -> Transcript:
 def _content(project: Project) -> dict[str, object]:
     # Approval and export receipts describe a revision of the editable content.
     return project.model_dump(
-        exclude={"revision": True, "exports": True, "edit": {"approved_revision"}}
+        exclude={
+            "revision": True,
+            "exports": True,
+            "edit": {"approved_revision"},
+            "ui_state": True,
+        }
     )
 
 
-def save_project(folder: Path, project: Project) -> Project:
+def save_project(
+    folder: Path, project: Project, *, expected: Project | None = None
+) -> Project:
     """Validate and atomically save a project, returning its persisted revision."""
     path = folder / _PROJECT
     # Inspect existing versions before creating the lock file.
@@ -200,6 +207,8 @@ def save_project(folder: Path, project: Project) -> Project:
     _linked_transcript(folder, project)
     with _writer_lock(folder):
         current = _read_optional(path, Project)
+        if expected is not None and current != expected:
+            raise ProjectConflictError("Project changed on disk. Retry.")
         if current is not None:
             if (
                 project.project_id != current.project_id
@@ -238,6 +247,7 @@ def replace_transcript(folder: Path, expected: Project, transcript: Transcript) 
                 "annotations": [],
                 "candidates": [],
                 "edit": None,
+                "ui_state": None,
             }
         )
         updated.validate_transcript(transcript)

@@ -1,0 +1,317 @@
+"""Command-line interface for project sessions and unattended exports."""
+
+import argparse
+import math
+import re
+import resource
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from klipper import application, asr
+from klipper.application import session
+from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper
+from klipper.domain import Candidate, Permission, Range
+from klipper.media import MediaError
+
+COMMANDS = {"init", "suggest", "review", "measure", "auto", "bench"}
+_ERRORS = (OSError, ValueError, RuntimeError, MediaError, ImportError)
+
+
+def _minutes(value: str) -> float:
+    number = float(value)
+    if not math.isfinite(number) or number < 0:
+        raise argparse.ArgumentTypeError("expected a finite, non-negative number")
+    return number
+
+
+def _count(value: str) -> int:
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("expected a non-negative integer")
+    return number
+
+
+def _clock(value: str) -> int:
+    if not re.fullmatch(r"(?:[0-9]+:){0,2}[0-9]+(?:\.[0-9]{1,3})?", value):
+        raise argparse.ArgumentTypeError("expected seconds, MM:SS or HH:MM:SS")
+    fields = value.split(":")
+    whole, _, fraction = fields.pop().partition(".")
+    total = int(whole)
+    for power, part in enumerate(reversed(fields), 1):
+        total += int(part) * 60**power
+    return total * 1000 + int(fraction.ljust(3, "0"))
+
+
+def _section(value: str) -> Range:
+    start, separator, end = value.partition("-")
+    if not separator:
+        raise argparse.ArgumentTypeError("expected a section such as 10:00-25:00")
+    try:
+        return Range(start_ms=_clock(start), end_ms=_clock(end))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("section end must be after its start") from exc
+
+
+def _time(milliseconds: int) -> str:
+    seconds, fraction = divmod(milliseconds, 1000)
+    minutes, seconds = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    return f"{hours:02}:{minutes:02}:{seconds:02}.{fraction:03}"
+
+
+def _span(interval: Range) -> str:
+    return f"{_time(interval.start_ms)}–{_time(interval.end_ms)}"
+
+
+def _permissions(parser: argparse.ArgumentParser, *, use: bool) -> None:
+    parser.add_argument(
+        "--use-permission", action=argparse.BooleanOptionalAction, default=use
+    )
+    parser.add_argument(
+        "--demo-permission", action=argparse.BooleanOptionalAction, default=False
+    )
+
+
+def add_commands(subcommands: argparse._SubParsersAction) -> None:
+    """Register the project workflow commands."""
+    init = subcommands.add_parser(
+        "init", help="Create a project beside a local recording"
+    )
+    init.add_argument("source", type=Path)
+    init.add_argument("--section", type=_section, metavar="START-END")
+    _permissions(init, use=False)
+
+    suggest = subcommands.add_parser(
+        "suggest", help="Rank candidates from a saved transcript"
+    )
+    suggest.add_argument("project", type=Path)
+
+    review = subcommands.add_parser(
+        "review", help="Preview a candidate or resume the last review"
+    )
+    review.add_argument("project", type=Path)
+    review.add_argument("candidate", nargs="?", help="Candidate ID or row number")
+    review.add_argument("--include-question", action=argparse.BooleanOptionalAction)
+    review.add_argument(
+        "--context", type=_clock, help="Context on each side, in seconds (default: 10)"
+    )
+    review.add_argument(
+        "--at", type=_clock, help="Save a playhead position on the source timeline"
+    )
+
+    measure = subcommands.add_parser("measure", help="Record a pilot measurement")
+    measure.add_argument("project", type=Path)
+    measure.add_argument("--used", choices=("yes", "no"), required=True)
+    measure.add_argument("--edits", type=_count, required=True)
+    measure.add_argument("--active-min", type=_minutes, required=True)
+    measure.add_argument(
+        "--total-min", type=_minutes, help="Elapsed minutes including waits"
+    )
+    measure.add_argument("--method", choices=("klipper", "manual"), default="klipper")
+
+    auto = subcommands.add_parser(
+        "auto", help="Transcribe, select and export clips offline"
+    )
+    auto.add_argument("source", type=Path)
+    auto.add_argument("--out", type=Path, default=Path("~/Movies/Klipper"))
+    auto.add_argument("--max", type=int, choices=(1, 2, 3), default=3, dest="maximum")
+    _permissions(auto, use=True)
+
+    bench = subcommands.add_parser(
+        "bench", help="Measure offline transcription and selection"
+    )
+    bench.add_argument("source", type=Path)
+    for parser in (auto, bench):
+        parser.add_argument(
+            "--model",
+            default=DEFAULT_MODEL,
+            help=f"Local Hub model (default: {DEFAULT_MODEL})",
+        )
+
+
+def _table(headers: tuple[str, ...], rows: list[tuple[str, ...]]) -> None:
+    lines = [headers, *rows]
+    widths = [max(map(len, column)) for column in zip(*lines, strict=True)]
+    for row in lines:
+        print(
+            "  ".join(
+                value.ljust(width) for value, width in zip(row, widths, strict=True)
+            ).rstrip()
+        )
+
+
+def _warnings(candidate: Candidate) -> str:
+    labels = {
+        "soru_eksik": "Soru eksik",
+        "olumsuzluk": "Olumsuzluk",
+        "kisi_kurum_adi": "Kişi veya kurum adı",
+        "tavsiye": "Tavsiye",
+    }
+    return (
+        "; ".join(
+            f"{labels.get(flag.kind, flag.kind)} ({flag.match})"
+            for flag in candidate.flags
+        )
+        or "—"
+    )
+
+
+def _row(index: int, candidate: Candidate) -> tuple[str, ...]:
+    return (
+        str(index),
+        _span(candidate.range),
+        f"{candidate.score:g}",
+        _warnings(candidate),
+    )
+
+
+def _empty(reasons: list[str]) -> None:
+    print("Uygun aday bulunamadı.")
+    for reason in reasons:
+        print(f"- {reason}")
+
+
+def _permission(args: argparse.Namespace) -> Permission:
+    return Permission(use=args.use_permission, demo=args.demo_permission)
+
+
+def _transcribe(folder: Path, model: str) -> None:
+    def report(event: asr.Progress) -> None:
+        suffix = " (önbellekten)" if event.cached else ""
+        print(f"Döküm bölümü {event.completed}/{event.total}{suffix}", flush=True)
+
+    print(f"Döküm hazırlanıyor ({model})", flush=True)
+    asr.transcribe(folder, MLXWhisper(model), progress=report)
+
+
+def _auto(args: argparse.Namespace) -> int:
+    output = args.out.expanduser().absolute()
+    print("Proje hazırlanıyor…", flush=True)
+    folder = session.initialize(
+        args.source, _permission(args), projects_dir=output / "projeler"
+    )
+    print(f"Proje: {folder}", flush=True)
+    _transcribe(folder, args.model)
+    print("Adaylar değerlendiriliyor…", flush=True)
+    result = session.suggest(folder)
+    if result is None:
+        raise ValueError("Transcription did not produce a linked transcript.")
+    if not result.candidates:
+        _empty(result.elimination_reasons)
+        return 0
+    rows = []
+    failed = False
+    candidates = result.candidates[: args.maximum]
+    for index, candidate in enumerate(candidates, 1):
+        print(
+            f"Aday {index}/{len(candidates)} için tam prova hazırlanıyor…", flush=True
+        )
+        try:
+            project = session.select_edit(folder, candidate)
+            proof = application.proof(folder)
+            if proof.revision != project.revision:
+                raise ValueError("Project changed before proof rendering.")
+            application.approve(folder, proof.revision)
+            exported = application.export(folder, output)
+        except _ERRORS as exc:
+            failed = True
+            print(f"Aday {index}: {exc}", file=sys.stderr)
+            rows.append((*_row(index, candidate), "Dışa aktarılamadı"))
+        else:
+            rows.append((*_row(index, candidate), exported.path))
+    _table(("Aday", "Zaman", "Puan", "Uyarılar", "Çıktı yolu"), rows)
+    return int(failed)
+
+
+def _bench(args: argparse.Namespace) -> int:
+    with TemporaryDirectory(prefix="klipper-bench-") as temporary:
+        start = perf_counter()
+        folder = session.initialize(
+            args.source,
+            Permission(use=True, demo=False),
+            projects_dir=Path(temporary),
+        )
+        _transcribe(folder, args.model)
+        result = session.suggest(folder)
+        elapsed = perf_counter() - start
+        divisor = 1024**2 if sys.platform == "darwin" else 1024
+        peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
+        child_peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / divisor
+        if result is None:
+            raise ValueError("Transcription did not produce a linked transcript.")
+        print(
+            f"Süre: {elapsed:.2f} sn | Tepe RSS: {peak:.1f} MiB | Alt süreç tepe RSS: {child_peak:.1f} MiB | Aday: {len(result.candidates)}"
+        )
+        if not result.candidates:
+            _empty(result.elimination_reasons)
+    return 0
+
+
+def run(args: argparse.Namespace) -> int:
+    """Run one project workflow command and report local errors."""
+    try:
+        return _run(args)
+    except KeyboardInterrupt:
+        print("Interrupted.", file=sys.stderr)
+        return 130
+    except _ERRORS as exc:
+        print(f"klipper {args.command}: {exc}", file=sys.stderr)
+        return 1
+
+
+def _run(args: argparse.Namespace) -> int:
+    if args.command == "init":
+        print(session.initialize(args.source, _permission(args), section=args.section))
+        return 0
+    if args.command == "auto":
+        return _auto(args)
+    if args.command == "bench":
+        return _bench(args)
+    folder = args.project.expanduser().absolute()
+    if args.command == "suggest":
+        result = session.suggest(folder)
+        if result is None:
+            print(
+                "Döküm bulunamadı. Önce klipper transcribe komutunu çalıştırın.",
+                file=sys.stderr,
+            )
+        elif not result.candidates:
+            _empty(result.elimination_reasons)
+        else:
+            _table(
+                ("Aday", "Zaman", "Puan", "Uyarılar", "Kimlik", "İlk cümle"),
+                [
+                    (*_row(index, candidate), candidate.id, candidate.first_sentence)
+                    for index, candidate in enumerate(result.candidates, 1)
+                ],
+            )
+    elif args.command == "review":
+        result = session.review(
+            folder,
+            args.candidate,
+            include_question=args.include_question,
+            context_ms=args.context,
+            position_ms=args.at,
+        )
+        print(f"Aday: {result.candidate.id} | Zaman: {_span(result.interval)}")
+        print(f"Bağlam: {_span(result.context)}")
+        print(
+            f"Konum: {_time(result.position_ms)} | Önizlemedeki konum: {_time(result.position_ms - result.context.start_ms)}"
+        )
+        print(result.path)
+    else:
+        if args.total_min is not None and args.total_min < args.active_min:
+            raise ValueError("Total minutes must be at least the active minutes.")
+        print(
+            session.measure(
+                folder,
+                used=args.used == "yes",
+                edits=args.edits,
+                active_min=args.active_min,
+                total_min=args.total_min,
+                method=args.method,
+            )
+        )
+    return 0

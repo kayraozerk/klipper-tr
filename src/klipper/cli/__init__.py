@@ -8,10 +8,12 @@ from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 
-from .domain import Range
-from .media import MediaError
-from .media.doctor import doctor
-from .render import cut
+from klipper.domain import Range
+from klipper.media import MediaError
+from klipper.media.doctor import doctor
+from klipper.render import cut
+
+from . import session
 
 
 def _milliseconds(value: str) -> int:
@@ -93,9 +95,12 @@ def main() -> int:
             action.add_argument("--revision", required=True, type=int)
         else:
             action.add_argument("-o", "--output-dir", type=Path)
+    session.add_commands(subcommands)
     args = parser.parse_args()
+    if args.command in session.COMMANDS:
+        return session.run(args)
     if args.command in {"proof", "approve", "export"}:
-        from . import application
+        from klipper import application
 
         try:
             if args.command == "proof":
@@ -112,7 +117,7 @@ def main() -> int:
     if args.command == "doctor":
         return _run_doctor()
     if args.command == "transcribe":
-        from .asr import Progress, transcribe
+        from klipper.asr import Progress, transcribe
 
         def report(event: Progress) -> None:
             if args.json_progress:

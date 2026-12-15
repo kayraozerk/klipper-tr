@@ -1,0 +1,297 @@
+"""Verify the CLI session on synthetic video and locally supplied word timings."""
+
+import csv
+import hashlib
+import json
+import os
+import platform
+import subprocess
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from klipper import asr, store
+from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
+from klipper.cli import main
+from klipper.domain import Range
+from klipper.media import probe
+
+
+@pytest.fixture
+def run_cli(monkeypatch: pytest.MonkeyPatch) -> Callable[..., int]:
+    def run(*args: str) -> int:
+        monkeypatch.setattr(sys, "argv", ["klipper", *args])
+        return main()
+
+    return run
+
+
+@pytest.fixture(scope="module")
+def recording(ffmpeg: Path, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    path = tmp_path_factory.mktemp("session") / "synthetic.mp4"
+    subprocess.run(
+        [
+            str(ffmpeg),
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=160x90:r=4:d=68",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:sample_rate=16000:duration=68",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        check=True,
+    )
+    return path
+
+
+@pytest.fixture
+def mock_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Token]:
+    words = [
+        Token(text=text, range=Range(start_ms=start, end_ms=end))
+        for text, start, end in [
+            ("Nasıl", 5000, 5400),
+            ("başladınız?", 11000, 12000),
+            ("Atölyeyi", 14000, 14400),
+            ("açtık", 18000, 18400),
+            ("ve", 27000, 27400),
+            ("çalıştık.", 45400, 46000),
+        ]
+    ]
+
+    class Adapter:
+        engine_version = "test"
+        adapter_version = "fixture"
+
+        def __init__(self, model_id: str = DEFAULT_MODEL) -> None:
+            self.model = Model(model_id, "local", {"weights": "a" * 64})
+
+        def recognize(
+            self, wav: Path, *, language: str, initial_prompt: str
+        ) -> list[Token]:
+            assert wav.is_file() and language == "tr"
+            assert os.environ["HF_HUB_OFFLINE"] == "1"
+            return words
+
+    monkeypatch.setattr(asr, "MLXWhisper", Adapter)
+    monkeypatch.setattr("klipper.cli.session.MLXWhisper", Adapter)
+    monkeypatch.setenv("KLIPPER_HOME", str(tmp_path / "settings"))
+    for key in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY"):
+        monkeypatch.delenv(key, raising=False)
+    return words
+
+
+def test_review_resume_and_measure(
+    recording: Path,
+    mock_model: list[Token],
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert (
+        run_cli(
+            "init",
+            str(recording),
+            "--section",
+            "0:00-1:08",
+            "--use-permission",
+            "--demo-permission",
+        )
+        == 0
+    )
+    project_arg = capsys.readouterr().out.strip()
+    folder = Path(project_arg)
+    project = store.open_project(folder)
+    assert project.source.section.end_ms == 68000
+    assert project.permission.use and project.permission.demo
+    assert run_cli("suggest", project_arg) == 0
+    assert "Döküm bulunamadı" in capsys.readouterr().err
+    assert run_cli("transcribe", project_arg) == 0
+    capsys.readouterr()
+    assert run_cli("suggest", project_arg) == 0
+    assert "00:00:05.000–00:00:46.000" in capsys.readouterr().out
+
+    project = store.open_project(folder)
+    proposal = project.candidates[0]
+    answer = proposal.model_copy(
+        update={
+            "id": "answer",
+            "origin": "manuel",
+            "range": Range(start_ms=14000, end_ms=46000),
+            "sentence_ids": ["s2"],
+        }
+    )
+    oversized = answer.model_copy(
+        update={
+            "id": "oversized",
+            "range": Range(start_ms=14000, end_ms=67000),
+        }
+    )
+    project.candidates.extend([answer, oversized])
+    store.save_project(folder, project)
+
+    assert (
+        run_cli("review", project_arg, "answer", "--include-question", "--at", "15.5")
+        == 0
+    )
+    output = capsys.readouterr().out.splitlines()
+    assert "00:00:05.000–00:00:46.000" in output[0]
+    assert "00:00:00.000–00:00:56.000" in output[1]
+    assert "Konum: 00:00:15.500" in output[2]
+    assert abs(probe(output[-1]).duration_ms - 56000) < 250
+
+    reviewed = store.open_project(folder)
+    assert reviewed.ui_state and reviewed.ui_state.candidate_id == "answer"
+    assert reviewed.ui_state.position_ms == 15500
+    assert reviewed.edit and reviewed.edit.range.start_ms == 5000
+    assert run_cli("review", project_arg) == 0
+    assert "Konum: 00:00:15.500" in capsys.readouterr().out
+    assert store.open_project(folder) == reviewed
+    assert run_cli("review", project_arg, "oversized", "--include-question") == 1
+    assert "Candidate eliminated" in capsys.readouterr().err
+    assert store.open_project(folder) == reviewed
+
+    assert (
+        run_cli(
+            "measure", project_arg, "--used", "yes", "--edits", "2", "--active-min", "4"
+        )
+        == 0
+    )
+    assert (
+        run_cli(
+            "measure",
+            project_arg,
+            "--used",
+            "yes",
+            "--edits",
+            "1",
+            "--active-min",
+            "6",
+            "--total-min",
+            "7.5",
+            "--method",
+            "manual",
+        )
+        == 0
+    )
+    with (folder / "olcum.csv").open(newline="", encoding="utf-8") as handle:
+        klipper, manual = csv.DictReader(handle)
+    assert (klipper["used"], klipper["edits"], klipper["active_min"]) == (
+        "yes",
+        "2",
+        "4.0",
+    )
+    assert klipper["candidate_id"] == manual["candidate_id"] == "answer"
+    assert (manual["method"], manual["total_min"]) == ("manual", "7.5")
+
+
+def test_auto_exports_and_records_zero_candidates(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    fingerprint = hashlib.sha256(recording.read_bytes()).hexdigest()
+    assert run_cli("auto", str(recording), "--max", "1", "--model", "test/model") == 0
+    report = capsys.readouterr().out
+    assert "Döküm bölümü 1/1" in report
+    assert "Aday" in report and "Çıktı yolu" in report
+    output = tmp_path / "Movies" / "Klipper"
+    project = store.open_project(output / "projeler" / recording.stem)
+    assert len(project.exports) == 1
+    video = Path(project.exports[0].path)
+    assert str(video) in report
+    info = probe(video)
+    assert (info.width, info.height) == (1080, 1920)
+    assert "ATÖLYEYİ" in video.with_suffix(".srt").read_text(encoding="utf-8")
+    receipt = json.loads(video.with_suffix(".json").read_bytes())
+    assert receipt["source_sha256"] == fingerprint
+    assert receipt["model_id"] == "test/model"
+    assert receipt["permission"] == {"use": True, "demo": False, "note": None}
+    assert hashlib.sha256(video.read_bytes()).hexdigest() == receipt["sha256"]
+    folder = output / "projeler" / recording.stem
+    assert run_cli("review", str(folder), "--at", "00:00:19.500") == 0
+    assert "Konum: 00:00:19.500" in capsys.readouterr().out
+    updated = store.open_project(folder)
+    assert updated.revision == project.revision
+    assert updated.edit and updated.edit.approved_revision == project.revision
+
+    mock_model.clear()
+    assert run_cli("auto", str(recording), "--out", str(output)) == 0
+    report = capsys.readouterr().out
+    assert "Uygun aday bulunamadı" in report and "Dökümde cümle yok" in report
+    folder = output / "projeler" / f"{recording.stem}_2"
+    assert not store.open_project(folder).exports
+    assert (
+        run_cli(
+            "measure", str(folder), "--used", "no", "--edits", "0", "--active-min", "1"
+        )
+        == 0
+    )
+    with (folder / "olcum.csv").open(newline="", encoding="utf-8") as handle:
+        (row,) = csv.DictReader(handle)
+    assert (row["candidate_count"], row["candidate_id"], row["used"]) == ("0", "", "no")
+    assert hashlib.sha256(recording.read_bytes()).hexdigest() == fingerprint
+
+
+def test_bench_reports_time_and_memory_without_exporting(
+    recording: Path,
+    mock_model: list[Token],
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert run_cli("bench", str(recording)) == 0
+    report = capsys.readouterr().out
+    assert "Süre:" in report and "Tepe RSS:" in report and "Aday: 1" in report
+
+
+@pytest.fixture
+def interview(ffmpeg: Path) -> Path:
+    video = Path(os.getenv("KLIPPER_INTERVIEW", "ornek/roportaj.mp4"))
+    if not video.is_file():
+        pytest.skip("Set KLIPPER_INTERVIEW to the local Turkish interview")
+    return video
+
+
+@pytest.mark.m2
+@pytest.mark.skipif(
+    sys.platform != "darwin" or platform.machine() != "arm64",
+    reason="Apple Silicon required",
+)
+def test_auto_interview_m2(interview: Path, tmp_path: Path) -> None:
+    result = subprocess.run(
+        ["klipper", "auto", str(interview), "--out", str(tmp_path), "--max", "1"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    clips = list(tmp_path.glob("*.mp4"))
+    assert clips and clips[0].with_suffix(".srt").is_file()
+    assert clips[0].with_suffix(".json").is_file()
+
+
+@pytest.mark.m2
+@pytest.mark.skipif(
+    sys.platform != "darwin" or platform.machine() != "arm64",
+    reason="Apple Silicon required",
+)
+def test_bench_interview_m2(interview: Path) -> None:
+    result = subprocess.run(
+        ["klipper", "bench", str(interview)], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Süre:" in result.stdout and "Tepe RSS:" in result.stdout
