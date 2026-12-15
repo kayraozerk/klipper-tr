@@ -1,8 +1,10 @@
 """Command-line entry point for Klipper."""
 
 import argparse
+import json
 import math
 import sys
+from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
 
@@ -62,9 +64,42 @@ def main() -> int:
         help="Zero-based audio track number (default: 0)",
     )
     cut_parser.add_argument("-o", "--output", type=Path, required=True)
+    transcribe_parser = subcommands.add_parser(
+        "transcribe", help="Transcribe a local project offline"
+    )
+    transcribe_parser.add_argument("project", type=Path)
+    transcribe_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Archive the current project and transcript, then reset transcript-dependent edits",
+    )
+    transcribe_parser.add_argument(
+        "--json-progress",
+        action="store_true",
+        help="Emit one JSON object per progress update",
+    )
     args = parser.parse_args()
     if args.command == "doctor":
         return _run_doctor()
+    if args.command == "transcribe":
+        from .asr import Progress, transcribe
+
+        def report(event: Progress) -> None:
+            if args.json_progress:
+                print(json.dumps(asdict(event)), flush=True)
+            else:
+                suffix = " (cached)" if event.cached else ""
+                print(f"Core {event.completed}/{event.total}{suffix}", flush=True)
+
+        try:
+            transcribe(args.project, progress=report, force=args.force)
+        except KeyboardInterrupt:
+            print("Interrupted. Run the same command to resume.", file=sys.stderr)
+            return 130
+        except (OSError, ValueError, RuntimeError, MediaError, ImportError) as exc:
+            print(f"Transcription failed: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.start >= args.end:
         cut_parser.error("--end must be greater than --start at millisecond precision")

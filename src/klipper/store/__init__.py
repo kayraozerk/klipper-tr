@@ -220,3 +220,47 @@ def save_project(folder: Path, project: Project) -> Project:
         _linked_transcript(folder, project)
         _write_atomic(path, project)
         return project
+
+
+def replace_transcript(folder: Path, expected: Project, transcript: Transcript) -> None:
+    """Archive the linked pair before publishing a replacement under one lock."""
+    transcript = Transcript.model_validate(transcript)
+    with _writer_lock(folder):
+        current = open_project(folder)
+        if current != expected:
+            raise ProjectConflictError("Project changed during transcription. Retry.")
+        if current.cache_key is None:
+            raise TranscriptLinkError("No linked transcript to replace")
+        updated = current.model_copy(
+            update={
+                "cache_key": transcript.cache_key,
+                "revision": current.revision + 1,
+                "annotations": [],
+                "candidates": [],
+                "edit": None,
+            }
+        )
+        updated.validate_transcript(transcript)
+        archive = folder / "history" / f"revision-{current.revision}"
+        archive.mkdir(parents=True, exist_ok=True)
+        old = (folder / _TRANSCRIPT).read_bytes()
+        for name, data in (
+            (_PROJECT, (folder / _PROJECT).read_bytes()),
+            (_TRANSCRIPT, old),
+        ):
+            target = archive / name
+            if target.exists():
+                if target.read_bytes() != data:
+                    raise ProjectConflictError(
+                        f"Conflicting project archive: {archive}"
+                    )
+            else:
+                atomic_write_bytes(target, data)
+        try:
+            _write_atomic(folder / _TRANSCRIPT, transcript)
+            _write_atomic(folder / _PROJECT, updated)
+        except BaseException:
+            # A directory sync can fail after the rename already succeeded.
+            if _read_document(folder / _PROJECT, Project) == current:
+                atomic_write_bytes(folder / _TRANSCRIPT, old)
+            raise

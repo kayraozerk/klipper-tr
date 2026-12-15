@@ -38,3 +38,5 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["m2: requires Apple Silicon and a locally installed MLX Whisper model"]
+addopts = "-m 'not m2'"
