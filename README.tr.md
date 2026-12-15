@@ -10,8 +10,24 @@
 
 Klipper, uzun Türkçe yayınları kendi bilgisayarınızda altyazılı dikey kliplere dönüştürmenizi amaçlıyor.
 
-**v0.2.0** — Çevrimdışı Türkçe döküm, altyazılı prova, onay ve dışa aktarma Apple Silicon
-üzerinde komut satırından çalışır. Henüz arayüz yok; klip önerileri komut satırına bağlı değil.
+**v0.3.0** — `klipper auto` tek komutla Türkçe bir kaydı altyazılı dikey kliplere dönüştürür.
+Apple Silicon üzerinde çalışır; model bir kez indirildikten sonra tamamen çevrimdışıdır. Henüz arayüz yok.
+`auto` klipleri otomatik onayladığı için paylaşmadan önce her klibi izleyin.
+
+## Hızlı başlangıç
+
+macOS (Apple Silicon) ve [Homebrew](https://brew.sh) ile:
+
+```sh
+brew install ffmpeg uv git
+git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
+uv sync --group asr
+uv run hf download mlx-community/whisper-large-v3-turbo   # bir kez, ~1,5 GB, internet gerekir
+uv run klipper auto ~/Desktop/video.mp4
+```
+
+Klipler, SRT dosyaları ve JSON makbuzları `~/Movies/Klipper` altına yazılır (`--out` ile değişir).
+Adım adım anlatım için [docs/kullanim.md](docs/kullanim.md) dosyasına bakın.
 
 ## Neden Klipper?
 
@@ -26,8 +42,9 @@ Klipper paylaşım yapmaz. Kendi kayıtlarınızı veya düzenleme izniniz olan 
 | --- | --- | --- |
 | v0.1.0 | Paket, komut satırı, proje dosyaları, medya kontrolleri, `klipper cut` | Yayımlandı |
 | v0.2.0 | Çevrimdışı Türkçe döküm, prova, onay ve dışa aktarma (sığdırma kadrajı) | Yayımlandı |
-| v0.3.0 | Komut satırında klip önerileri ve `klipper auto` | Sırada |
-| Sonra | Masaüstü inceleme, diğer kadraj biçimleri | Planlandı |
+| v0.3.0 | Komut satırında klip önerileri, `klipper auto`, pilot ölçümler | Yayımlandı |
+| v0.4 | Kadraj biçimleri ve şablonlar | Sırada |
+| v0.5 | Masaüstü inceleme (arayüz) | Planlandı |
 
 ## Kaynak koddan kurulum
 
