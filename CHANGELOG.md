@@ -20,6 +20,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Synthetic FFmpeg integration fixtures and FFmpeg installation in macOS and Ubuntu CI.
 - `klipper cut` renders a source time range as a centered 1080×1920 H.264/AAC MP4, correcting rotation and pixel aspect ratio.
 - Cut outputs are verified and published atomically with numbered filenames when the requested path already exists.
+- `klipper cut --audio-track` selects a zero-based audio track. Render recipes support video track selection, custom filters, preview sizes, presets, CRF, and stable SHA-256 keys.
+
+### Fixed
+
+- Cuts now reserve output names exclusively on volumes without hard links and set file permissions to 0644 before publication.
 
 ### Changed
 

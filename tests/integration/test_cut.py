@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from klipper.domain import Range
-from klipper.media import InvalidMediaError, probe
+from klipper.media import InvalidMediaError, MediaError, probe
 from klipper.render import cut
 
 
@@ -240,3 +240,103 @@ def test_cut_removes_invalid_temporary_file(
     with pytest.raises(InvalidMediaError):
         cut(sample_video, Range(start_ms=0, end_ms=1000), tmp_path / "fit.mp4")
     assert not list(tmp_path.iterdir())
+
+
+def test_preview_and_cli_track_selection(
+    ffmpeg: Path, sample_video: Path, tmp_path: Path
+) -> None:
+    # Interleave streams so track ordinals differ from global stream indices.
+    source = tmp_path / "tracks.mp4"
+    subprocess.run(
+        [
+            str(ffmpeg),
+            "-v",
+            "error",
+            "-i",
+            str(sample_video),
+            "-f",
+            "lavfi",
+            "-i",
+            "color=white:s=160x90:r=12",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=48000:cl=mono",
+            "-map",
+            "0:v",
+            "-map",
+            "2:a",
+            "-map",
+            "1:v",
+            "-map",
+            "0:a",
+            "-c:v:0",
+            "copy",
+            "-c:v:1",
+            "libx264",
+            "-c:a:0",
+            "aac",
+            "-c:a:1",
+            "copy",
+            "-t",
+            "3",
+            str(source),
+        ],
+        check=True,
+    )
+    output = tmp_path / "cli.mp4"
+    subprocess.run(
+        [
+            "klipper",
+            "cut",
+            str(source),
+            "--audio-track",
+            "1",
+            "--start",
+            "1.5",
+            "--end",
+            "2.5",
+            "-o",
+            str(output),
+        ],
+        check=True,
+    )
+    _assert_sync(ffmpeg, output, [0.5])
+    assert output.stat().st_mode & 0o777 == 0o644
+
+    interval = Range(start_ms=1500, end_ms=2500)
+    preview = cut(
+        source,
+        interval,
+        tmp_path / "preview.mp4",
+        video_index=1,
+        size=(540, 960),
+        preset="ultrafast",
+        crf=28,
+        vf_extra="drawbox=x=0:y=0:w=iw:h=100:color=white:t=fill",
+    )
+    info = probe(preview)
+    assert (info.width, info.height) == (540, 960)
+    assert not _beep_times(ffmpeg, preview)
+    pixels = subprocess.check_output(
+        [
+            str(ffmpeg),
+            "-v",
+            "error",
+            "-i",
+            str(preview),
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale=2:10:flags=neighbor,format=gray",
+            "-f",
+            "rawvideo",
+            "-",
+        ]
+    )
+    assert pixels[0] > 230  # Extra filter on the upper black bar.
+    assert pixels[4] < 16
+    assert pixels[10] > 230  # Solid white second video track.
+    for options in ({"audio_index": -1}, {"video_index": 2}):
+        with pytest.raises(MediaError, match="track"):
+            cut(source, interval, output, **options)

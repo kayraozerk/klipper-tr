@@ -1,13 +1,54 @@
 """Encode and inspect fit clips with the system FFmpeg tools."""
 
+import hashlib
+import json
+from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Literal
 
 from ..domain import Range
-from ._probe import MediaInfo, _positive_fraction, _probe_json, _rotation
+from ._probe import _positive_fraction, _probe_json, _rotation
 from ._tools import MediaError, find_tool, run_tool
 
-_WIDTH = 1080
-_HEIGHT = 1920
+DEFAULT_SIZE = (1080, 1920)
+DEFAULT_PRESET = "veryfast"
+DEFAULT_CRF = 23
+
+
+@dataclass(frozen=True, slots=True)
+class RenderSpec:
+    """Fit recipe with zero-based track positions within each media type."""
+
+    source: Path | str
+    range: Range
+    audio_index: int = 0
+    layout: Literal["fit"] = "fit"
+    size: tuple[int, int] = DEFAULT_SIZE
+    preset: str = DEFAULT_PRESET
+    crf: int = DEFAULT_CRF
+    vf_extra: str | None = None
+    video_index: int = 0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "source", Path(self.source).absolute())
+        object.__setattr__(self, "range", Range.model_validate(self.range))
+        if self.layout != "fit":
+            raise MediaError("Only fit layout is supported.")
+        if len(self.size) != 2 or any(
+            type(n) is not int or n < 2 or n % 2 for n in self.size
+        ):
+            raise MediaError("Width and height must be positive even integers.")
+        if type(self.crf) is not int or not 1 <= self.crf <= 51:
+            raise MediaError("H.264 High requires a CRF between 1 and 51.")
+
+    @property
+    def render_key(self) -> str:
+        """Return the SHA-256 of the canonical recipe, excluding the output path."""
+        payload = asdict(self)
+        payload["source"] = str(self.source)
+        payload["range"] = self.range.model_dump()
+        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 def _seconds(milliseconds: int) -> str:
@@ -15,16 +56,20 @@ def _seconds(milliseconds: int) -> str:
 
 
 def encode_fit(
-    source: Path, info: MediaInfo, audio_index: int, interval: Range, temporary: Path
+    spec: RenderSpec, video_stream: int, audio_stream: int, temporary: Path
 ) -> None:
     """Seek near the interval, then trim both streams on the source clock."""
+    interval = spec.range
+    width, height = spec.size
     start, end = _seconds(interval.start_ms), _seconds(interval.end_ms)
     # Autorotation runs before these filters, so DAR includes oriented pixels and SAR.
     fit = (
-        f"scale=w='max(2,trunc(min({_WIDTH},{_HEIGHT}*dar)/2)*2)'"
-        f":h='max(2,trunc(min({_HEIGHT},{_WIDTH}/dar)/2)*2)',"
-        f"setsar=1,pad={_WIDTH}:{_HEIGHT}:(ow-iw)/2:(oh-ih)/2:black"
+        f"scale=w='max(2,trunc(min({width},{height}*dar)/2)*2)'"
+        f":h='max(2,trunc(min({height},{width}/dar)/2)*2)',"
+        f"setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
     )
+    if spec.vf_extra:
+        fit = f"{fit},{spec.vf_extra}"
     result = run_tool(
         find_tool("ffmpeg"),
         [
@@ -42,11 +87,11 @@ def encode_fit(
             _seconds(max(0, interval.start_ms - 1000)),
             "-noaccurate_seek",
             "-i",
-            str(source),
+            str(spec.source),
             "-map",
-            f"0:{info.video_stream_indices[0]}",
+            f"0:{video_stream}",
             "-map",
-            f"0:{audio_index}",
+            f"0:{audio_stream}",
             "-map_metadata",
             "-1",
             "-map_chapters",
@@ -66,7 +111,12 @@ def encode_fit(
             "-c:v",
             "libx264",
             "-preset",
-            "veryfast",
+            spec.preset,
+            "-crf",
+            str(spec.crf),
+            # Ultrafast disables the High profile transform by default.
+            "-8x8dct",
+            "1",
             "-profile:v",
             "high",
             "-pix_fmt",
@@ -88,10 +138,10 @@ def encode_fit(
         ],
     )
     if result.returncode:
-        raise MediaError(f"Could not cut '{source}': {result.stderr.strip()}")
+        raise MediaError(f"Could not cut '{spec.source}': {result.stderr.strip()}")
 
 
-def verify_fit(path: Path, duration_ms: int) -> None:
+def verify_fit(path: Path, spec: RenderSpec) -> None:
     """Require the requested format and duration before publishing a clip."""
     data = _probe_json(find_tool("ffprobe"), path, ["-show_format", "-show_streams"])
     videos = [s for s in data["streams"] if s.get("codec_type") == "video"]
@@ -100,7 +150,7 @@ def verify_fit(path: Path, duration_ms: int) -> None:
         raise MediaError("The cut must contain one video stream and one audio stream.")
     video = videos[0]
     if (
-        (video.get("width"), video.get("height")) != (_WIDTH, _HEIGHT)
+        (video.get("width"), video.get("height")) != spec.size
         or video.get("sample_aspect_ratio") != "1:1"
         or _rotation(video) != 0
         or video.get("codec_name") != "h264"
@@ -109,6 +159,7 @@ def verify_fit(path: Path, duration_ms: int) -> None:
         or audios[0].get("codec_name") != "aac"
     ):
         raise MediaError("The cut does not match the expected video or audio format.")
+    duration_ms = spec.range.end_ms - spec.range.start_ms
     duration = _positive_fraction(data.get("format", {}).get("duration"))
     if duration is None or abs(duration * 1000 - duration_ms) > 100:
         raise MediaError("The cut differs from the requested duration by over 100 ms.")

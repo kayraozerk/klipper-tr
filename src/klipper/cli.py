@@ -55,6 +55,12 @@ def main() -> int:
     cut_parser.add_argument(
         "--end", type=_milliseconds, required=True, help="End in seconds"
     )
+    cut_parser.add_argument(
+        "--audio-track",
+        type=int,
+        default=0,
+        help="Zero-based audio track number (default: 0)",
+    )
     cut_parser.add_argument("-o", "--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "doctor":
@@ -64,7 +70,10 @@ def main() -> int:
         cut_parser.error("--end must be greater than --start at millisecond precision")
     try:
         result = cut(
-            args.source, Range(start_ms=args.start, end_ms=args.end), args.output
+            args.source,
+            Range(start_ms=args.start, end_ms=args.end),
+            args.output,
+            audio_index=args.audio_track,
         )
     except MediaError as exc:
         print(f"klipper cut: {exc}", file=sys.stderr)
