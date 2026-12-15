@@ -1,0 +1,7 @@
+ad: sade
+font: {aile: Inter, kalinlik: 700, boyut: 64, dizin: fonts/}
+renk: {metin: "#FFFFFF", kontur: "#000000", vurgu: null, kutu: null, dolgu: "#000000"}
+altyazi: {y_konum: 0.72, max_satir: 2, buyuk_harf: false, max_kr_sn: 17, kontur_px: 6, grup_kelime: 10}
+ust_bant: {metin: "{konuk_adi} · {program}", y: 0.12, goster: false}
+logo: null
+ses: {lufs: -14}
