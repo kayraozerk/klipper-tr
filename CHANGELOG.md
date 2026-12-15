@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Allow complete-sentence excerpts from long answers, cap context penalties at four points, and refine Turkish warning matches.
+
 ### Added
 
 - Python 3.11 package and `klipper` command with version reporting and a placeholder `doctor` command.
@@ -20,5 +24,6 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `probe()` reads metadata even for video-only files and estimates VFR from stream rates. Use `check_audio()` for explicit audio validation.
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables. Synthetic videos now have a contrasting lower band.
 - `klipper doctor` now reports versions, encoding and filter support, platform compatibility, and available disk space. Critical failures exit with status 1.
+- Deterministic ranking of up to three 30–60 second clips, with Turkish scoring explanations, context warnings, and reasons for empty results.
 
 [Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/51acd59...main
