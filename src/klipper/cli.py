@@ -1,20 +1,28 @@
 """Command-line entry point for Klipper."""
 
 import argparse
+import math
+import sys
 from importlib.metadata import version
+from pathlib import Path
 
+from .domain import Range
+from .media import MediaError
 from .media.doctor import doctor
+from .render import cut
 
 
-def main() -> int:
-    """Parse Klipper's arguments and run the selected command."""
-    parser = argparse.ArgumentParser(prog="klipper", description="Klipper command line")
-    parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {version('klipper-tr')}"
-    )
-    subcommands = parser.add_subparsers(dest="command", required=True)
-    subcommands.add_parser("doctor", help="Check the local media environment")
-    parser.parse_args()
+def _milliseconds(value: str) -> int:
+    try:
+        milliseconds = float(value) * 1000
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected a time in seconds") from exc
+    if not math.isfinite(milliseconds) or milliseconds < 0:
+        raise argparse.ArgumentTypeError("expected finite, non-negative seconds")
+    return round(milliseconds)
+
+
+def _run_doctor() -> int:
     checks = doctor()
     rows = [("Check", "Status", "Details", "Solution")]
     rows.extend(
@@ -29,3 +37,37 @@ def main() -> int:
             ).rstrip()
         )
     return int(any(check.status == "error" for check in checks))
+
+
+def main() -> int:
+    """Parse Klipper's arguments and run the selected command."""
+    parser = argparse.ArgumentParser(prog="klipper", description="Klipper command line")
+    parser.add_argument(
+        "--version", action="version", version=f"%(prog)s {version('klipper-tr')}"
+    )
+    subcommands = parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("doctor", help="Check the local media environment")
+    cut_parser = subcommands.add_parser("cut", help="Render a vertical fit MP4")
+    cut_parser.add_argument("source", type=Path)
+    cut_parser.add_argument(
+        "--start", type=_milliseconds, required=True, help="Start in seconds"
+    )
+    cut_parser.add_argument(
+        "--end", type=_milliseconds, required=True, help="End in seconds"
+    )
+    cut_parser.add_argument("-o", "--output", type=Path, required=True)
+    args = parser.parse_args()
+    if args.command == "doctor":
+        return _run_doctor()
+
+    if args.start >= args.end:
+        cut_parser.error("--end must be greater than --start at millisecond precision")
+    try:
+        result = cut(
+            args.source, Range(start_ms=args.start, end_ms=args.end), args.output
+        )
+    except MediaError as exc:
+        print(f"klipper cut: {exc}", file=sys.stderr)
+        return 1
+    print(result)
+    return 0

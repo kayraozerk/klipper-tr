@@ -18,6 +18,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Atomic project storage with a single-writer lock, immutable transcripts, and approval invalidation on content changes.
 - Local video probing with FFmpeg metadata, frame timing, and missing or silent audio diagnostics.
 - Synthetic FFmpeg integration fixtures and FFmpeg installation in macOS and Ubuntu CI.
+- `klipper cut` renders a source time range as a centered 1080×1920 H.264/AAC MP4, correcting rotation and pixel aspect ratio.
+- Cut outputs are verified and published atomically with numbered filenames when the requested path already exists.
 
 ### Changed
 
