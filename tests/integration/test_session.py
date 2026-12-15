@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from klipper import asr, store
+from klipper import application, asr, store
 from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
 from klipper.cli import main
 from klipper.domain import Range
@@ -115,7 +115,7 @@ def test_review_resume_and_measure(
     project = store.open_project(folder)
     assert project.source.section.end_ms == 68000
     assert project.permission.use and project.permission.demo
-    assert run_cli("suggest", project_arg) == 0
+    assert run_cli("suggest", project_arg) == 1
     assert "Döküm bulunamadı" in capsys.readouterr().err
     assert run_cli("transcribe", project_arg) == 0
     capsys.readouterr()
@@ -222,6 +222,8 @@ def test_auto_exports_and_records_zero_candidates(
     receipt = json.loads(video.with_suffix(".json").read_bytes())
     assert receipt["source_sha256"] == fingerprint
     assert receipt["model_id"] == "test/model"
+    assert receipt["approval"] == "auto"
+    assert video.stem.endswith("_c1")
     assert receipt["permission"] == {"use": True, "demo": False, "note": None}
     assert hashlib.sha256(video.read_bytes()).hexdigest() == receipt["sha256"]
     folder = output / "projeler" / recording.stem
@@ -232,7 +234,7 @@ def test_auto_exports_and_records_zero_candidates(
     assert updated.edit and updated.edit.approved_revision == project.revision
 
     mock_model.clear()
-    assert run_cli("auto", str(recording), "--out", str(output)) == 0
+    assert run_cli("auto", str(recording), "--out", str(output), "--fresh") == 0
     report = capsys.readouterr().out
     assert "Uygun aday bulunamadı" in report and "Dökümde cümle yok" in report
     folder = output / "projeler" / f"{recording.stem}_2"
@@ -296,3 +298,98 @@ def test_bench_interview_m2(interview: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "Süre:" in result.stdout and "Tepe RSS:" in result.stdout
+
+
+def test_auto_resumes_and_skips_exported_clips(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "out"
+    args = ("auto", str(recording), "--out", str(out), "--max", "1", "--model", "m")
+    assert run_cli(*args) == 0
+    first = capsys.readouterr().out
+    files = sorted(p.name for p in out.glob("*") if p.is_file())
+    assert files
+    assert run_cli(*args) == 0
+    second = capsys.readouterr().out
+    assert "önbellekten" in second
+    assert "zaten dışa aktarılmış" in second
+    assert sorted(p.name for p in out.glob("*") if p.is_file()) == files
+    assert [p.name for p in (out / "projeler").iterdir()] == [recording.stem]
+    video = next(name for name in files if name.endswith(".mp4"))
+    assert video in first and video in second
+    assert run_cli(*args, "--fresh") == 0
+    assert len(list((out / "projeler").iterdir())) == 2
+
+
+def test_auto_interrupted_resumes_remaining(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "out"
+    args = ("auto", str(recording), "--out", str(out), "--max", "1", "--model", "m")
+    original = application.export
+    state = {"n": 0}
+
+    def flaky(*a, **k):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise KeyboardInterrupt
+        return original(*a, **k)
+
+    monkeypatch.setattr(application, "export", flaky)
+    assert run_cli(*args) == 130
+    assert "kaldığı yerden" in capsys.readouterr().err
+    assert not list(out.glob("*.mp4"))
+    monkeypatch.setattr(application, "export", original)
+    assert run_cli(*args) == 0
+    report = capsys.readouterr().out
+    assert "önbellekten" in report
+    assert len(list(out.glob("*.mp4"))) == 1
+    assert [p.name for p in (out / "projeler").iterdir()] == [recording.stem]
+
+
+def test_suggest_without_transcript_fails_and_silent_init_is_rejected(
+    recording: Path,
+    ffmpeg: Path,
+    tmp_path: Path,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    silent = tmp_path / "sessiz.mp4"
+    subprocess.run(
+        [
+            str(ffmpeg),
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=blue:s=160x90:r=4:d=2",
+            "-f",
+            "lavfi",
+            "-i",
+            "anullsrc=r=16000:cl=mono",
+            "-t",
+            "2",
+            "-c:v",
+            "libx264",
+            "-c:a",
+            "aac",
+            str(silent),
+        ],
+        check=True,
+    )
+    assert run_cli("init", str(silent)) == 1
+    assert "sessiz" in capsys.readouterr().err
+    assert run_cli("init", str(recording)) == 0
+    folder = capsys.readouterr().out.strip()
+    assert run_cli("suggest", folder) == 1

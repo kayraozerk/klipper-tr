@@ -19,7 +19,13 @@ from klipper.domain import (
     Source,
     UIState,
 )
-from klipper.media import MediaError, probe
+from klipper.media import (
+    MediaError,
+    MissingAudioError,
+    SilentAudioError,
+    check_audio,
+    probe,
+)
 
 from .recipe import digest
 
@@ -34,6 +40,16 @@ def initialize(
     """Create a fresh project referencing the original, unmodified video."""
     video = video.expanduser().absolute()
     info = probe(video)
+    try:
+        check_audio(video, info)
+    except MissingAudioError as exc:
+        raise ValueError(
+            f"'{video.name}' dosyasında ses izi yok. Sesli bir video seçin."
+        ) from exc
+    except SilentAudioError as exc:
+        raise ValueError(
+            f"'{video.name}' dosyasındaki ses tamamen sessiz. Sesi duyulan bir video seçin."
+        ) from exc
     project = Project(
         schema_version=SCHEMA_VERSION,
         project_id=uuid4(),
@@ -62,6 +78,20 @@ def initialize(
             continue
         store.save_project(folder, project)
         return folder
+
+
+def find_project(projects_dir: Path, video: Path) -> Path | None:
+    """Find the first project in a folder created from the same video bytes."""
+    if not projects_dir.is_dir():
+        return None
+    fingerprint = digest(video.expanduser().absolute())
+    for folder in sorted(projects_dir.iterdir()):
+        try:
+            if store.open_project(folder).source_sha256 == fingerprint:
+                return folder
+        except (OSError, ValueError, RuntimeError):
+            continue
+    return None
 
 
 def suggest(folder: Path) -> selection.SelectionResult | None:

@@ -1,6 +1,7 @@
 """Command-line interface for project sessions and unattended exports."""
 
 import argparse
+import errno
 import math
 import re
 import resource
@@ -10,10 +11,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from klipper import application, asr
+from klipper import application, asr, store
 from klipper.application import session
 from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper
-from klipper.domain import Candidate, Permission, Range
+from klipper.domain import Candidate, Permission, Project, Range
 from klipper.media import MediaError
 
 COMMANDS = {"init", "suggest", "review", "measure", "auto", "bench"}
@@ -152,6 +153,11 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Output folder (default: ~/Movies/Klipper)",
     )
     auto.add_argument(
+        "--fresh",
+        action="store_true",
+        help="Start a new project instead of resuming one for the same recording",
+    )
+    auto.add_argument(
         "--max",
         type=int,
         choices=(1, 2, 3),
@@ -245,15 +251,25 @@ def _transcribe(folder: Path, model: str) -> None:
 def _auto(args: argparse.Namespace) -> int:
     output = args.out.expanduser().absolute()
     print("Proje hazırlanıyor…", flush=True)
-    folder = session.initialize(
-        args.source, _permission(args), projects_dir=output / "projeler"
-    )
-    print(f"Proje: {folder}", flush=True)
-    _transcribe(folder, args.model)
+    projects = output / "projeler"
+    folder = None if args.fresh else session.find_project(projects, args.source)
+    if folder is None:
+        folder = session.initialize(
+            args.source, _permission(args), projects_dir=projects
+        )
+        print(f"Proje: {folder}", flush=True)
+    else:
+        print(f"Proje (devam ediliyor): {folder}", flush=True)
+    try:
+        _transcribe(folder, args.model)
+    except store.ImmutableTranscriptError as exc:
+        raise ValueError(
+            "Bu kayıt için başka ayarlarla döküm var. Yeni proje için --fresh kullanın."
+        ) from exc
     print("Adaylar değerlendiriliyor…", flush=True)
     result = session.suggest(folder)
     if result is None:
-        raise ValueError("Transcription did not produce a linked transcript.")
+        raise ValueError("Döküm oluşturulamadı.")
     if not result.candidates:
         _empty(result.elimination_reasons)
         return 0
@@ -266,6 +282,11 @@ def _auto(args: argparse.Namespace) -> int:
         )
         try:
             project = session.select_edit(folder, candidate)
+            done = _exported(folder, project)
+            if done is not None:
+                print(f"Aday {index}: zaten dışa aktarılmış, atlanıyor.", flush=True)
+                rows.append((*_auto_row(index, candidate), done.name))
+                continue
             proof = application.proof(folder)
             if proof.revision != project.revision:
                 raise ValueError("Project changed before proof rendering.")
@@ -273,7 +294,7 @@ def _auto(args: argparse.Namespace) -> int:
             exported = application.export(folder, output)
         except _ERRORS as exc:
             failed = True
-            print(f"Aday {index}: {exc}", file=sys.stderr)
+            print(f"Aday {index}: {_explain(exc)}", file=sys.stderr)
             rows.append((*_auto_row(index, candidate), "Dışa aktarılamadı"))
         else:
             rows.append((*_auto_row(index, candidate), Path(exported.path).name))
@@ -281,6 +302,15 @@ def _auto(args: argparse.Namespace) -> int:
     print(f"Çıktı klasörü: {output}")
     print("Klipler otomatik onaylandı; paylaşmadan önce izleyin.")
     return int(failed)
+
+
+def _exported(folder: Path, project: Project) -> Path | None:
+    """Find a still-present export that matches the current edit's render recipe."""
+    key = application.recipe.prepare(folder, project).render_key
+    for record in reversed(project.exports):
+        if record.render_key == key and Path(record.path).is_file():
+            return Path(record.path)
+    return None
 
 
 def _bench(args: argparse.Namespace) -> int:
@@ -298,7 +328,7 @@ def _bench(args: argparse.Namespace) -> int:
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
         child_peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / divisor
         if result is None:
-            raise ValueError("Transcription did not produce a linked transcript.")
+            raise ValueError("Döküm oluşturulamadı.")
         print(
             f"Süre: {elapsed:.2f} sn | Tepe RSS: {peak:.1f} MiB | Alt süreç tepe RSS: {child_peak:.1f} MiB | Aday: {len(result.candidates)}"
         )
@@ -307,15 +337,35 @@ def _bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _explain(exc: Exception) -> str:
+    """Describe local errors in Turkish without raw errno text."""
+    if isinstance(exc, PermissionError):
+        return (
+            f"Erişim izni yok: {exc.filename or 'dosya'}. Klasör iznini kontrol edin."
+        )
+    if isinstance(exc, FileNotFoundError):
+        return f"Dosya veya klasör bulunamadı: {exc.filename or str(exc)}"
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return "Diskte yeterli boş alan yok. Yer açıp aynı komutu tekrar çalıştırın."
+    if type(exc) is OSError:
+        return f"Dosya işlemi başarısız oldu: {exc.strerror or 'bilinmeyen hata'}"
+    return str(exc)
+
+
 def run(args: argparse.Namespace) -> int:
     """Run one project workflow command and report local errors."""
     try:
         return _run(args)
     except KeyboardInterrupt:
-        print("Interrupted.", file=sys.stderr)
+        hint = (
+            " Aynı komutu tekrar çalıştırın; kaldığı yerden sürer."
+            if args.command == "auto"
+            else ""
+        )
+        print(f"Kesildi.{hint}", file=sys.stderr)
         return 130
     except _ERRORS as exc:
-        print(f"klipper {args.command}: {exc}", file=sys.stderr)
+        print(f"klipper {args.command}: {_explain(exc)}", file=sys.stderr)
         return 1
 
 
@@ -335,6 +385,7 @@ def _run(args: argparse.Namespace) -> int:
                 "Döküm bulunamadı. Önce klipper transcribe komutunu çalıştırın.",
                 file=sys.stderr,
             )
+            return 1
         elif not result.candidates:
             _empty(result.elimination_reasons)
         else:
