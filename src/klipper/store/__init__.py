@@ -9,11 +9,66 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from typing import TypeVar
 
+from pydantic import BaseModel
+
 from klipper.domain import SCHEMA_VERSION, Project, Transcript
 
 _PROJECT = "project.json"
 _TRANSCRIPT = "transcript.json"
 _Document = TypeVar("_Document", Project, Transcript)
+
+
+def atomic_write_bytes(path: Path, data: bytes) -> None:
+    """Atomically replace a file and sync both its contents and directory entry."""
+    path = Path(path)
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as file:
+            temporary_path = Path(file.name)
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary_path, path)
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def atomic_write_text(path: Path, data: str, *, encoding: str = "utf-8") -> None:
+    """Atomically write encoded text."""
+    atomic_write_bytes(path, data.encode(encoding))
+
+
+def atomic_write_json(path: Path, data: object) -> None:
+    """Atomically write a JSON value as indented UTF-8 text."""
+    if isinstance(data, BaseModel):
+        text = data.model_dump_json(indent=2)
+    else:
+        text = json.dumps(data, ensure_ascii=False, indent=2)
+    atomic_write_text(path, f"{text}\n")
+
+
+@contextmanager
+def file_lock(path: Path) -> Iterator[None]:
+    """Exclusively lock a stable lock file without waiting for another writer."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 class UnsupportedSchemaVersionError(ValueError):
@@ -63,31 +118,15 @@ def _read_optional(path: Path, model: type[_Document]) -> _Document | None:
 
 @contextmanager
 def _writer_lock(folder: Path) -> Iterator[None]:
-    folder.mkdir(parents=True, exist_ok=True)
-    # Keep the lock file in place so all writers open the same inode.
-    with (folder / ".klipper.lock").open("ab") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as error:
-            raise ProjectLockedError(f"project folder is locked: {folder}") from error
-        yield
+    try:
+        with file_lock(folder / ".klipper.lock"):
+            yield
+    except BlockingIOError as error:
+        raise ProjectLockedError(f"project folder is locked: {folder}") from error
 
 
 def _write_atomic(path: Path, document: Project | Transcript) -> None:
-    temporary_path = None
-    try:
-        with NamedTemporaryFile(
-            dir=path.parent, prefix=f".{path.name}.", delete=False
-        ) as file:
-            temporary_path = Path(file.name)
-            file.write(f"{document.model_dump_json(indent=2)}\n".encode())
-            file.flush()
-            os.fsync(file.fileno())
-        _read_document(temporary_path, type(document))
-        os.replace(temporary_path, path)
-    finally:
-        if temporary_path is not None:
-            temporary_path.unlink(missing_ok=True)
+    atomic_write_json(path, document)
 
 
 def _linked_transcript(folder: Path, project: Project) -> Transcript | None:

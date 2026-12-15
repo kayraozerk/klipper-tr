@@ -19,7 +19,8 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
         (("edit", "range", "end_ms"), 4001, "edit range exceeds"),
         (("edit", "candidate_id"), "missing", "unknown IDs"),
         (("edit", "cues", 1, "range", "start_ms"), 999, "must not overlap"),
-        (("edit", "cues", 1, "range", "end_ms"), 4001, "cue range exceeds"),
+        (("edit", "cues", 1, "range", "end_ms"), 4001, "within edit range"),
+        (("edit", "cues", 0, "range", "start_ms"), 99, "within edit range"),
     ],
 )
 def test_project_rejects_invalid_content(field_path, value, error):
@@ -47,6 +48,45 @@ def test_project_rejects_reordered_cues():
 
     with pytest.raises(ValidationError, match="chronological order"):
         Project.model_validate_json(json.dumps(data))
+
+
+@pytest.mark.parametrize(
+    ("layout", "crop_rect", "error"),
+    [
+        ("crop", None, "required when layout is crop"),
+        (
+            "fit",
+            {"x": 0, "y": 0, "width": 1, "height": 1},
+            "must be null when layout is fit",
+        ),
+    ],
+)
+def test_project_rejects_invalid_crop_rect(layout, crop_rect, error):
+    data = json.loads((FIXTURES / "project.json").read_bytes())
+    data["edit"]["layout"] = layout
+    data["edit"]["crop_rect"] = crop_rect
+
+    with pytest.raises(ValidationError, match=error):
+        Project.model_validate_json(json.dumps(data))
+
+
+@pytest.mark.parametrize("field", ["source_sha256", "model_sha256"])
+def test_transcript_rejects_malformed_sha256(field):
+    data = json.loads((FIXTURES / "transcript.json").read_bytes())
+    data[field] = "A" * 64
+
+    with pytest.raises(ValidationError, match="String should match pattern"):
+        Transcript.model_validate_json(json.dumps(data))
+
+
+def test_project_rejects_transcript_from_another_project():
+    project = Project.model_validate_json((FIXTURES / "project.json").read_bytes())
+    transcript_data = json.loads((FIXTURES / "transcript.json").read_bytes())
+    transcript_data["project_id"] = "f429e94f-789e-463e-b6ef-6a916f72b4eb"
+    transcript = Transcript.model_validate_json(json.dumps(transcript_data))
+
+    with pytest.raises(ValueError, match="project_id does not match"):
+        project.validate_transcript(transcript)
 
 
 def test_transcript_rejects_unknown_word_reference():

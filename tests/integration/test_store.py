@@ -199,6 +199,22 @@ def test_writer_lock_excludes_both_documents(tmp_path, documents, saved_project)
             store.save_transcript(tmp_path, transcript)
 
 
+def test_public_atomic_write_helpers_and_file_lock(tmp_path):
+    path = tmp_path / "public.json"
+    store.atomic_write_bytes(path, b"bytes")
+    assert path.read_bytes() == b"bytes"
+    store.atomic_write_text(path, "text")
+    assert path.read_text() == "text"
+    store.atomic_write_json(path, {"ok": True})
+    assert json.loads(path.read_text()) == {"ok": True}
+
+    lock_path = tmp_path / "public.lock"
+    with store.file_lock(lock_path):
+        with pytest.raises(BlockingIOError):
+            with store.file_lock(lock_path):
+                pass
+
+
 def test_content_changes_advance_revision_and_clear_approval(tmp_path, saved_project):
     stale = saved_project.model_copy(deep=True)
     assert saved_project.edit is not None

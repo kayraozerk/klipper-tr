@@ -249,7 +249,7 @@
           "type": "string"
         },
         "sha256": {
-          "minLength": 1,
+          "pattern": "^[0-9a-f]{64}$",
           "title": "Sha256",
           "type": "string"
         },
@@ -454,7 +454,7 @@
       "type": "string"
     },
     "source_sha256": {
-      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}$",
       "title": "Source Sha256",
       "type": "string"
     },

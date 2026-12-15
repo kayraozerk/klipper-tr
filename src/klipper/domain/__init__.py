@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 SCHEMA_VERSION = 1
 
 Identifier = Annotated[str, Field(min_length=1)]
+SHA256 = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 Milliseconds = Annotated[int, Field(ge=0)]
 Revision = Annotated[int, Field(ge=0)]
 Fraction = Annotated[float, Field(ge=0, le=1)]
@@ -97,14 +98,14 @@ def _require_references(ids: list[str], known_ids: set[str], field: str) -> None
 class _VersionedDocument(_Model):
     schema_version: Literal[1]
     project_id: UUID
-    source_sha256: Identifier
+    source_sha256: SHA256
 
 
 class Transcript(_VersionedDocument):
     """An immutable transcription document with its model and cache identity."""
 
     model_id: Identifier
-    model_sha256: Identifier
+    model_sha256: SHA256
     engine_version: Identifier
     language: Identifier
     cache_key: Identifier
@@ -201,12 +202,22 @@ class Edit(_Model):
 
     @model_validator(mode="after")
     def validate_cues(self) -> Self:
-        """Require ordered, non-overlapping half-open cues."""
+        """Require cues to fit this edit and be ordered and non-overlapping."""
+        if self.layout == "crop" and self.crop_rect is None:
+            raise ValueError("crop_rect is required when layout is crop")
+        if self.layout == "fit" and self.crop_rect is not None:
+            raise ValueError("crop_rect must be null when layout is fit")
         for previous, current in zip(self.cues, self.cues[1:], strict=False):
             if previous.range.end_ms > current.range.start_ms:
                 raise ValueError(
                     "cues must be in chronological order and must not overlap"
                 )
+        for cue in self.cues:
+            if (
+                cue.range.start_ms < self.range.start_ms
+                or cue.range.end_ms > self.range.end_ms
+            ):
+                raise ValueError("cue range must be within edit range")
         return self
 
 
@@ -215,7 +226,7 @@ class Export(_Model):
 
     edit_revision: Revision
     path: Identifier
-    sha256: Identifier
+    sha256: SHA256
     render_key: Identifier
     approved_at: datetime
     app_version: Identifier
@@ -265,6 +276,11 @@ class Project(_VersionedDocument):
         """Validate the transcript identity, source bounds, and sentence references."""
         sentence_ids: set[str] = set()
         if transcript is not None:
+            if (
+                transcript.project_id is not None
+                and transcript.project_id != self.project_id
+            ):
+                raise ValueError("transcript project_id does not match the project")
             transcript.validate_source(self.source_sha256, self.source.duration_ms)
             if self.cache_key != transcript.cache_key:
                 raise ValueError("transcript cache_key does not match the project")
