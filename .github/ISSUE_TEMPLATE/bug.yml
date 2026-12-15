@@ -1,0 +1,24 @@
+name: Bug report
+description: Report a reproducible problem with Klipper.
+body:
+  - type: markdown
+    attributes:
+      value: Use synthetic examples. Remove private paths, transcripts and credentials. Follow [SECURITY.md](https://github.com/kayraozerk/klipper-tr/blob/main/SECURITY.md) for vulnerabilities.
+  - type: textarea
+    attributes:
+      label: Environment
+      description: Include the OS, processor, Python version and output of `klipper --version`.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact commands and any relevant installation options.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Expected and actual results
+      description: Include a short, redacted error message if available.
+    validations:
+      required: true
