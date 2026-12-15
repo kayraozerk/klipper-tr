@@ -10,25 +10,23 @@
 
 Klipper aims to turn long Turkish broadcasts into captioned vertical clips on your own computer.
 
-**WIP** — The CLI reports its version, and `klipper doctor` checks the local media environment.
-Video editing and export are still in development.
+**v0.2.0** — Offline Turkish transcription, captioned proofs, approval and export work from the
+command line on Apple Silicon. There is no GUI yet, and clip suggestions are not wired into the CLI.
 
 ## Why Klipper?
 
-The goal is a free, offline workflow for Turkish speech. Editors will be able to
-correct names, adjust clip boundaries and review captions before approving an export.
+The goal is a free, offline workflow for Turkish speech. You can add names for
+transcription, review captions in a proof and approve it before exporting.
 Klipper does not publish clips. Use recordings you own or have permission to edit.
 
 ## Status and roadmap
 
-| Stage | Status |
-| --- | --- |
-| Python package, CLI entry point and tests | Available |
-| Media checks | Available |
-| Local project files and Turkish transcription | Available |
-| Clip suggestions | Planned |
-| Captioned proofs and vertical export (fit layout) | Available |
-| Desktop review | Planned |
+| Release | Scope | Status |
+| --- | --- | --- |
+| v0.1.0 | Package, CLI, project files, media checks, `klipper cut` | Released |
+| v0.2.0 | Offline Turkish transcription, proof, approve and export (fit layout) | Released |
+| v0.3.0 | Clip suggestions in the CLI and `klipper auto` | Next |
+| Later | Desktop review, other framing modes | Planned |
 
 ## Install from source
 
@@ -46,7 +44,8 @@ uv run --offline klipper --version
 uv run --offline klipper doctor
 ```
 
-For optional GUI and Apple Silicon speech dependencies, see [Contributing](CONTRIBUTING.md).
+For the optional GUI dependencies, see [Contributing](CONTRIBUTING.md). Speech
+recognition is covered below.
 
 ## Transcribe a project
 

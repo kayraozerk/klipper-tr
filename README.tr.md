@@ -3,32 +3,31 @@
 [English](README.md)
 
 [![CI](https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml/badge.svg)](https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml)
-![Sürüm](https://img.shields.io/badge/sürüm-0.1.0.dev0-orange)
+![Sürüm](https://img.shields.io/github/v/release/kayraozerk/klipper-tr?include_prereleases&label=sürüm)
 ![Python](https://img.shields.io/badge/Python-3.11-blue)
 ![Hedef](https://img.shields.io/badge/hedef-Apple%20Silicon-black)
 [![Lisans](https://img.shields.io/badge/lisans-MIT-green)](LICENSE)
 
 Klipper, uzun Türkçe yayınları kendi bilgisayarınızda altyazılı dikey kliplere dönüştürmenizi amaçlıyor.
 
-**Geliştirme aşamasında (WIP)** — Komut satırından sürümü görebilirsiniz.
-`klipper doctor` yerel medya ortamını denetler. Video düzenleme ve dışa aktarma üzerinde çalışmalar sürüyor.
+**v0.2.0** — Çevrimdışı Türkçe döküm, altyazılı prova, onay ve dışa aktarma Apple Silicon
+üzerinde komut satırından çalışır. Henüz arayüz yok; klip önerileri komut satırına bağlı değil.
 
 ## Neden Klipper?
 
 Hedef, Türkçe konuşma içeren kayıtları ücretsiz ve çevrimdışı işleyebilmek.
-Editörler dışa aktarmayı onaylamadan önce özel adları düzeltebilecek, klibin
-başlangıç ve bitişini ayarlayabilecek ve altyazıları gözden geçirebilecek.
+Dökümde kullanılacak özel adları ekleyebilir, altyazıları provada gözden
+geçirip dışa aktarmadan önce onaylayabilirsiniz.
 Klipper paylaşım yapmaz. Kendi kayıtlarınızı veya düzenleme izniniz olan kayıtları kullanın.
 
 ## Durum ve yol haritası
 
-| Aşama | Durum |
-| --- | --- |
-| Python paketi, komut satırı ve testler | Hazır |
-| Medya kontrolleri | Hazır |
-| Yerel proje dosyaları | Planlandı |
-| Türkçe konuşma dökümü ve klip önerileri | Planlandı |
-| Masaüstünde inceleme, altyazı ve dikey video çıktısı | Planlandı |
+| Sürüm | Kapsam | Durum |
+| --- | --- | --- |
+| v0.1.0 | Paket, komut satırı, proje dosyaları, medya kontrolleri, `klipper cut` | Yayımlandı |
+| v0.2.0 | Çevrimdışı Türkçe döküm, prova, onay ve dışa aktarma (sığdırma kadrajı) | Yayımlandı |
+| v0.3.0 | Komut satırında klip önerileri ve `klipper auto` | Sırada |
+| Sonra | Masaüstü inceleme, diğer kadraj biçimleri | Planlandı |
 
 ## Kaynak koddan kurulum
 
@@ -46,8 +45,46 @@ uv run --offline klipper --version
 uv run --offline klipper doctor
 ```
 
-İsteğe bağlı masaüstü arayüzü ve Apple Silicon konuşma tanıma bağımlılıkları için
-[katkı rehberine](CONTRIBUTING.md) bakın.
+İsteğe bağlı masaüstü arayüzü bağımlılıkları için [katkı rehberine](CONTRIBUTING.md)
+bakın. Konuşma tanıma aşağıda anlatılıyor.
+
+## Döküm çıkarma
+
+Apple Silicon'da ASR grubunu kurun ve modeli bir kez çevrimiçiyken indirin.
+
+```sh
+uv sync --group asr
+uv run --no-sync hf download mlx-community/whisper-large-v3-turbo
+```
+
+`project.json` içeren bir proje dizini kullanın. İsteğe bağlı olarak yanına,
+her satırda bir özel ad olan UTF-8 bir `names.txt` koyabilirsiniz. Kullanıcı
+dosyası macOS'ta `~/Library/Application Support/Klipper/names.txt` yolundadır;
+`KLIPPER_HOME` ile dizin değiştirilebilir.
+
+```sh
+uv run --offline --no-sync klipper transcribe /path/to/project --json-progress
+```
+
+Ctrl-C ile durdurup yeniden çalıştırırsanız biten beş dakikalık parçalar
+`cache/` altından yeniden kullanılır. Adları değiştirdikten sonra
+`klipper transcribe --force /path/to/project` çalıştırın.
+
+## Prova, onay ve dışa aktarma
+
+`edit.style_id` değerini `reels` (kelime vurgusu) veya `sade` yapın.
+
+```sh
+uv run klipper proof /path/to/project --quick
+uv run klipper proof /path/to/project
+# Tam MP4'ü izleyin; 3 yerine bildirilen revizyonu yazın.
+uv run klipper approve /path/to/project --revision 3
+uv run klipper export /path/to/project
+```
+
+Yalnızca son tam 1080×1920 prova onaylanabilir. Dışa aktarma, MP4, sıfırdan
+başlayan SRT ve JSON makbuzunu `~/Movies/Klipper` veya `--output-dir PATH`
+altına yazar.
 
 ## Lisans
 
