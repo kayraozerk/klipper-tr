@@ -1,0 +1,41 @@
+# Python environments, caches, and build output
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+/build/
+/dist/
+
+# Local settings and logs
+.DS_Store
+.env
+.env.*
+*.log
+logs/
+
+# Local media, models, and project data
+/media/
+/models/
+/projects/
+/exports/
+cache/
+project.json
+transcript.json
+*.mp4
+*.m4v
+*.mov
+*.mkv
+*.webm
+*.avi
+*.mp3
+*.m4a
+*.wav
+*.flac
+*.safetensors
+*.gguf
+*.srt
+*.ass
