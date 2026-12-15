@@ -8,7 +8,13 @@ from uuid import uuid5
 
 from klipper.domain import Annotation, Candidate, CandidateFlag, Range, Transcript
 
-from ._text import context_flags, opening_context_cue, tokens
+from ._text import (
+    context_flags,
+    opening_context_cue,
+    signals_conclusion,
+    starts_with_connector,
+    tokens,
+)
 
 _MIN_DURATION_MS = 30_000
 _MAX_DURATION_MS = 60_000
@@ -108,7 +114,8 @@ def _score_window(
     if any(line.speaker == "konuk" for line in window_lines):
         components.append((2, "Konuk etiketi"))
     elif not any(line.speaker for line in window_lines) and any(
-        first <= exchange.question_start for exchange in included
+        first <= exchange.question_start and stop >= exchange.end and exchange.complete
+        for exchange in included
     ):
         components.append((2, "Soru dahil ve cevap tam"))
     if clean_start:
@@ -125,16 +132,21 @@ def _score_window(
         if cue := opening_context_cue(window_lines[0].text):
             flags.append(("soru_eksik", cue))
     flags.extend(flag for line in window_lines for flag in line.flags)
-    flags = list(dict.fromkeys(flags))
+
     warning_labels = {
         "soru_eksik": "Soru eksik",
         "olumsuzluk": "Olumsuzluk",
         "kisi_kurum_adi": "Kişi veya kurum adı",
         "tavsiye": "Tavsiye",
     }
-    components.extend(
-        (-2, f"{warning_labels[kind]} ({match})") for kind, match in flags
-    )
+    matches: dict[str, list[str]] = {}
+    for kind, match in flags:
+        matches.setdefault(kind, []).append(match)
+    for index, (kind, expressions) in enumerate(matches.items()):
+        penalty = -2 if index < 2 else 0
+        components.append(
+            (penalty, f"{warning_labels[kind]} ({', '.join(expressions)})")
+        )
     return _Window(
         first,
         stop,
@@ -163,9 +175,8 @@ def select_candidates(
 ) -> SelectionResult:
     """Choose up to three whole-sentence clips on the source timeline.
 
-    Question punctuation and known speaker changes delimit exchanges. Whole
-    answers can stand alone with a context warning. Incomplete answers cannot
-    be proposed. Topic phrases match corrected text or editorial topic labels.
+    Question punctuation and known speaker changes delimit exchanges. Long
+    answers allow excerpts bounded by complete sentences. Topic phrases match corrected text or editorial topic labels.
     """
     annotations_by_id = {item.sentence_id: item for item in annotations}
     topic_words = {words for topic in topics if (words := tokens(topic))}
@@ -202,12 +213,25 @@ def select_candidates(
     ]
     exchanges = _exchanges(lines, complete)
 
+    long_answers = {
+        exchange
+        for exchange in set(exchanges.values())
+        if exchange.answer_start < exchange.end
+        and max(
+            item.range.end_ms
+            for item in sentences[exchange.answer_start : exchange.end]
+        )
+        - sentences[exchange.answer_start].range.start_ms
+        > _MAX_DURATION_MS
+    }
     windows: list[_Window] = []
     partial_answer = False
     previous_end = 0
     for first, sentence in enumerate(sentences):
         start_ms = sentence.range.start_ms
         clean_start = previous_end <= start_ms
+        if exchanges.get(first) in long_answers:
+            clean_start = not starts_with_connector(lines[first].text)
         previous_end = max(previous_end, sentence.range.end_ms)
         end_ms = start_ms
         included: set[_Exchange] = set()
@@ -215,7 +239,9 @@ def select_candidates(
             exchange = exchanges.get(last)
             if exchange is not None:
                 included.add(exchange)
-                if not exchange.complete or first > exchange.answer_start:
+                if exchange not in long_answers and (
+                    not exchange.complete or first > exchange.answer_start
+                ):
                     partial_answer = True
                     break
             if not complete[last]:
@@ -227,12 +253,17 @@ def select_candidates(
             if duration < _MIN_DURATION_MS:
                 continue
             stop = last + 1
-            if exchange is not None and stop < exchange.end:
+            if exchange is not None and (
+                stop <= exchange.answer_start
+                or (stop < exchange.end and exchange not in long_answers)
+            ):
                 partial_answer = True
                 continue
             clean_end = (
                 stop == len(sentences) or end_ms <= sentences[stop].range.start_ms
             )
+            if exchange in long_answers:
+                clean_end = stop == exchange.end or signals_conclusion(lines[last].text)
             windows.append(
                 _score_window(
                     lines,

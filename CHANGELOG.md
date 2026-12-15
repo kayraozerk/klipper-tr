@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Allow complete-sentence excerpts from long answers, cap context penalties at four points, and refine Turkish warning matches.
+
 ### Added
 
 - Python 3.11 package and `klipper` command with version reporting and a placeholder `doctor` command.

@@ -124,7 +124,7 @@ def test_context_dependent_opening_warns_without_a_known_question():
     ]
 
 
-def test_window_cannot_cut_between_sentences_of_an_answer():
+def test_answer_just_over_one_minute_allows_whole_sentences():
     transcript = make_transcript(
         (0, 5_000, "Neden değişti?", True),
         (5_000, 36_000, "İlk neden talep artışı.", True),
@@ -133,8 +133,12 @@ def test_window_cannot_cut_between_sentences_of_an_answer():
 
     result = select_candidates(transcript)
 
-    assert result.candidates == []
-    assert any("cevap eksik" in reason for reason in result.elimination_reasons)
+    assert [candidate.sentence_ids for candidate in result.candidates] == [
+        ["s0", "s1"],
+        ["s2"],
+    ]
+    assert result.candidates[0].score == 1
+    assert result.candidates[1].score == 0
 
 
 @pytest.mark.parametrize(
@@ -198,7 +202,7 @@ def test_context_flags_from_corrected_text():
         Annotation(
             sentence_id="s0",
             speaker="bilinmiyor",
-            corrected_text="Mehmet Ş. almayın dedi. Önerim şu: Yapın ve önlem almalısınız.",
+            corrected_text="Dün Mehmet Ş. almayın dedi. Önerim şu işi yapın ve önlem almalısınız.",
             topics=[],
         )
     ]
@@ -209,8 +213,97 @@ def test_context_flags_from_corrected_text():
         ("kisi_kurum_adi", "Mehmet Ş."),
         ("olumsuzluk", "almayın"),
         ("tavsiye", "Önerim"),
-        ("tavsiye", "Yapın"),
+        ("tavsiye", "yapın"),
         ("tavsiye", "almalısınız"),
     }
     assert candidate.first_sentence == annotations[0].corrected_text
-    assert candidate.score == -8
+    assert candidate.score == -2
+    assert sum(reason.endswith("-2") for reason in candidate.reasons) == 2
+    for flag in candidate.flags:
+        assert any(flag.match in reason for reason in candidate.reasons)
+
+
+@pytest.mark.parametrize("tagged", [False, True])
+def test_three_minute_answer_allows_excerpts(tagged: bool):
+    transcript = make_transcript(
+        (0, 5000, "Neler oldu?", True),
+        *(
+            (5000 + i * 15000, 20000 + i * 15000, f"Veri {i} açıklandı.", True)
+            for i in range(12)
+        ),
+    )
+    annotations = (
+        [
+            Annotation(sentence_id=f"s{i}", speaker="konuk", topics=[])
+            for i in range(1, 13)
+        ]
+        if tagged
+        else []
+    )
+    candidates = select_candidates(transcript, annotations).candidates
+    assert candidates
+    assert any(candidate.range.start_ms > 5000 for candidate in candidates)
+    for candidate in candidates:
+        assert 30000 <= candidate.range.end_ms - candidate.range.start_ms <= 60000
+        assert "Soru dahil ve cevap tam +2" not in candidate.reasons
+        if candidate.range.start_ms:
+            assert ("soru_eksik", "Neler oldu?") in [
+                (f.kind, f.match) for f in candidate.flags
+            ]
+
+
+@pytest.mark.parametrize("connector", ["Ama", "Ve", "Çünkü", "Yani", "Bu yüzden"])
+def test_excerpt_boundaries(connector: str):
+    transcript = make_transcript(
+        (0, 5000, "Neden?", True),
+        (5000, 40000, "Talep arttı.", True),
+        (40000, 75000, f"{connector} fiyatlar yükseldi.", True),
+        (75000, 110000, "Sonuç olarak maliyet arttı.", True),
+        (110000, 145000, "Konuyu kapattık.", True),
+    )
+    candidates = select_candidates(transcript, topics=["fiyatlar"]).candidates
+    by_end = {candidate.range.end_ms: candidate for candidate in candidates}
+    assert "Temiz başlangıç +1" not in by_end[75000].reasons
+    assert ("Temiz bitiş +1" in by_end[75000].reasons) == (connector == "Bu yüzden")
+    assert "Temiz bitiş +1" in by_end[110000].reasons
+
+
+def test_negations_share_one_penalty_and_keep_all_matches():
+    words = (
+        "değil değildir değildi yok yoktur yoktu bilmem gelmem yapmam almayın".split()
+    )
+    transcript = make_transcript((0, 30000, " ".join(words), True))
+    (candidate,) = select_candidates(transcript).candidates
+    assert candidate.score == 0
+    assert [flag.match for flag in candidate.flags] == words
+    assert all(word in candidate.reasons[-1] for word in words)
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "satın alma",
+        "karar alma",
+        "yatırım yapma",
+        "işe alma süreci",
+        "seçim yapma hakkı",
+    ],
+)
+def test_verbal_nouns_and_address_are_neutral(phrase: str):
+    transcript = make_transcript((0, 30000, f"Bakın, {phrase} önemli.", True))
+    assert select_candidates(transcript).candidates[0].flags == []
+
+
+def test_names_exclude_sentence_openers():
+    transcript = make_transcript(
+        (
+            0,
+            30000,
+            "Bugün Ankara konuşuldu. Sonuçta Türkiye kazandı. Bunu Erdoğan söyledi.",
+            True,
+        )
+    )
+    (candidate,) = select_candidates(transcript).candidates
+    assert [
+        flag.match for flag in candidate.flags if flag.kind == "kisi_kurum_adi"
+    ] == ["Ankara", "Türkiye", "Erdoğan"]
