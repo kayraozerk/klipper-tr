@@ -22,9 +22,9 @@ logs/
 /models/
 /projects/
 /exports/
-cache/
-project.json
-transcript.json
+/cache/
+/project.json
+/transcript.json
 *.mp4
 *.m4v
 *.mov
@@ -36,6 +36,11 @@ transcript.json
 *.wav
 *.flac
 *.safetensors
+*.npz
+*.bin
+*.pt
+olcum.csv
 *.gguf
 *.srt
 *.ass
+!/tests/fixtures/**

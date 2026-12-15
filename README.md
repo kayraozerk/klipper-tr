@@ -3,7 +3,7 @@
 [Türkçe](README.tr.md)
 
 [![CI](https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml/badge.svg)](https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.1.0.dev0-orange)
+![Version](https://img.shields.io/github/v/release/kayraozerk/klipper-tr?include_prereleases)
 ![Python](https://img.shields.io/badge/Python-3.11-blue)
 ![Target](https://img.shields.io/badge/target-Apple%20Silicon-black)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
