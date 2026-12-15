@@ -11,7 +11,7 @@
 Klipper, uzun Türkçe yayınları kendi bilgisayarınızda altyazılı dikey kliplere dönüştürmenizi amaçlıyor.
 
 **Geliştirme aşamasında (WIP)** — Komut satırından sürümü görebilirsiniz.
-`doctor` henüz kontrol yapmadan ve çıktı vermeden kapanır. Video düzenleme ve dışa aktarma üzerinde çalışmalar sürüyor.
+`klipper doctor` yerel medya ortamını denetler. Video düzenleme ve dışa aktarma üzerinde çalışmalar sürüyor.
 
 ## Neden Klipper?
 
@@ -25,7 +25,8 @@ Klipper paylaşım yapmaz. Kendi kayıtlarınızı veya düzenleme izniniz olan 
 | Aşama | Durum |
 | --- | --- |
 | Python paketi, komut satırı ve testler | Hazır |
-| Yerel proje dosyaları ve medya kontrolleri | Planlandı |
+| Medya kontrolleri | Hazır |
+| Yerel proje dosyaları | Planlandı |
 | Türkçe konuşma dökümü ve klip önerileri | Planlandı |
 | Masaüstünde inceleme, altyazı ve dikey video çıktısı | Planlandı |
 
@@ -33,6 +34,9 @@ Klipper paylaşım yapmaz. Kendi kayıtlarınızı veya düzenleme izniniz olan 
 
 [uv](https://docs.astral.sh/uv/getting-started/installation/) ve Git'i kurun.
 İlk kurulumda bağımlılıkları ve gerekirse Python 3.11'i indirmek için internet bağlantısı gerekir.
+`doctor` komutunu çalıştırmadan önce libass destekli FFmpeg kurun. macOS’ta
+`brew install ffmpeg-full` komutunu çalıştırın ve `$(brew --prefix ffmpeg-full)/bin`
+dizinini `PATH` değişkenine ekleyin. Ubuntu’da `ffmpeg` paketini apt ile kurun.
 
 ```sh
 git clone https://github.com/kayraozerk/klipper-tr.git
@@ -42,8 +46,8 @@ uv run --offline klipper --version
 uv run --offline klipper doctor
 ```
 
-Mevcut komutlar model veya FFmpeg gerektirmez. İsteğe bağlı masaüstü arayüzü
-ve Apple Silicon konuşma tanıma bağımlılıkları için [katkı rehberine](CONTRIBUTING.md) bakın.
+İsteğe bağlı masaüstü arayüzü ve Apple Silicon konuşma tanıma bağımlılıkları için
+[katkı rehberine](CONTRIBUTING.md) bakın.
 
 ## Lisans
 

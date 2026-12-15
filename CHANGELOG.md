@@ -12,5 +12,13 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - CLI tests, Ruff checks, macOS and Ubuntu CI, and contribution templates.
 - Project and transcript models with source-range and reference validation, plus a published v1 project JSON Schema.
 - Atomic project storage with a single-writer lock, immutable transcripts, and approval invalidation on content changes.
+- Local video probing with FFmpeg metadata, frame timing, and missing or silent audio diagnostics.
+- Synthetic FFmpeg integration fixtures and FFmpeg installation in macOS and Ubuntu CI.
+
+### Changed
+
+- `probe()` reads metadata even for video-only files and estimates VFR from stream rates. Use `check_audio()` for explicit audio validation.
+- FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables. Synthetic videos now have a contrasting lower band.
+- `klipper doctor` now reports versions, encoding and filter support, platform compatibility, and available disk space. Critical failures exit with status 1.
 
 [Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/51acd59...main
