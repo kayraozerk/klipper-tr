@@ -209,12 +209,13 @@ def test_auto_exports_and_records_zero_candidates(
     assert run_cli("auto", str(recording), "--max", "1", "--model", "test/model") == 0
     report = capsys.readouterr().out
     assert "Döküm bölümü 1/1" in report
-    assert "Aday" in report and "Çıktı yolu" in report
+    assert "Aday" in report and "Çıktı klasörü:" in report
+    assert "otomatik onaylandı" in report
     output = tmp_path / "Movies" / "Klipper"
     project = store.open_project(output / "projeler" / recording.stem)
     assert len(project.exports) == 1
     video = Path(project.exports[0].path)
-    assert str(video) in report
+    assert video.name in report
     info = probe(video)
     assert (info.width, info.height) == (1080, 1920)
     assert "ATÖLYEYİ" in video.with_suffix(".srt").read_text(encoding="utf-8")

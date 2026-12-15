@@ -4,6 +4,7 @@ import pytest
 
 from klipper.domain import Annotation, Range, Sentence, Transcript
 from klipper.selection import select_candidates
+from klipper.selection._text import context_flags
 
 
 def make_transcript(*entries: tuple[int, int, str, bool]) -> Transcript:
@@ -307,3 +308,63 @@ def test_names_exclude_sentence_openers():
     assert [
         flag.match for flag in candidate.flags if flag.kind == "kisi_kurum_adi"
     ] == ["Ankara", "Türkiye", "Erdoğan"]
+
+
+_VERBAL_NOUNS = [
+    "gelmesini",
+    "yapılmasının",
+    "seyretmesini",
+    "düşmesini",
+    "beklemesi",
+    "olmasına",
+    "almasını",
+    "gelmesinde",
+    "vermesinden",
+    "düşmemizi",
+    "bilmesi",
+]
+_NEGATIONS = [
+    "gelmeyecek",
+    "almamalı",
+    "yatırmayın",
+    "vermiyorum",
+    "bilmem",
+    "yapmadı",
+    "gelmesin",
+    "gitmedi",
+    "değil",
+    "yok",
+    "sakın",
+    "asla",
+]
+
+
+def _negations(text: str) -> list[str]:
+    return [m for kind, m in context_flags(text) if kind == "olumsuzluk"]
+
+
+@pytest.mark.parametrize("word", _VERBAL_NOUNS)
+def test_verbal_noun_inflections_are_not_negation(word: str):
+    assert _negations(f"Onun {word} önemliydi") == []
+
+
+@pytest.mark.parametrize("word", _NEGATIONS)
+def test_negative_verbs_are_flagged(word: str):
+    assert _negations(f"Onun {word} dedi") == [word]
+
+
+@pytest.mark.parametrize("title", ["Bey", "Hanım", "Bay", "Bayan", "Dr", "Prof"])
+def test_bare_titles_are_not_names(title: str):
+    assert not [
+        m for k, m in context_flags(f"Dün {title} geldi.") if k == "kisi_kurum_adi"
+    ]
+    assert not [
+        m for k, m in context_flags(f"Dün {title}. geldi.") if k == "kisi_kurum_adi"
+    ]
+
+
+def test_name_with_title_stays_one_name():
+    names = [
+        m for k, m in context_flags("Dün Murat Bey geldi.") if k == "kisi_kurum_adi"
+    ]
+    assert names == ["Murat Bey"]

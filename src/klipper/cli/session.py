@@ -5,6 +5,7 @@ import math
 import re
 import resource
 import sys
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -67,10 +68,16 @@ def _span(interval: Range) -> str:
 
 def _permissions(parser: argparse.ArgumentParser, *, use: bool) -> None:
     parser.add_argument(
-        "--use-permission", action=argparse.BooleanOptionalAction, default=use
+        "--use-permission",
+        action=argparse.BooleanOptionalAction,
+        default=use,
+        help=f"Recording owner allows using this clip (default: {'yes' if use else 'no'})",
     )
     parser.add_argument(
-        "--demo-permission", action=argparse.BooleanOptionalAction, default=False
+        "--demo-permission",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Allow the clip in demos (default: no)",
     )
 
 
@@ -79,21 +86,30 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
     init = subcommands.add_parser(
         "init", help="Create a project beside a local recording"
     )
-    init.add_argument("source", type=Path)
-    init.add_argument("--section", type=_section, metavar="START-END")
+    init.add_argument("source", type=Path, help="Local recording to edit")
+    init.add_argument(
+        "--section",
+        type=_section,
+        metavar="START-END",
+        help="Only work on this part of the recording, e.g. 10:00-25:00",
+    )
     _permissions(init, use=False)
 
     suggest = subcommands.add_parser(
         "suggest", help="Rank candidates from a saved transcript"
     )
-    suggest.add_argument("project", type=Path)
+    suggest.add_argument("project", type=Path, help="Project folder")
 
     review = subcommands.add_parser(
         "review", help="Preview a candidate or resume the last review"
     )
-    review.add_argument("project", type=Path)
+    review.add_argument("project", type=Path, help="Project folder")
     review.add_argument("candidate", nargs="?", help="Candidate ID or row number")
-    review.add_argument("--include-question", action=argparse.BooleanOptionalAction)
+    review.add_argument(
+        "--include-question",
+        action=argparse.BooleanOptionalAction,
+        help="Start the clip at the interviewer's question",
+    )
     review.add_argument(
         "--context", type=_clock, help="Context on each side, in seconds (default: 10)"
     )
@@ -102,27 +118,53 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
     )
 
     measure = subcommands.add_parser("measure", help="Record a pilot measurement")
-    measure.add_argument("project", type=Path)
-    measure.add_argument("--used", choices=("yes", "no"), required=True)
-    measure.add_argument("--edits", type=_count, required=True)
-    measure.add_argument("--active-min", type=_minutes, required=True)
+    measure.add_argument("project", type=Path, help="Project folder")
+    measure.add_argument(
+        "--used", choices=("yes", "no"), required=True, help="Was a clip actually used?"
+    )
+    measure.add_argument(
+        "--edits", type=_count, required=True, help="Number of manual edits made"
+    )
+    measure.add_argument(
+        "--active-min",
+        type=_minutes,
+        required=True,
+        help="Minutes of hands-on work",
+    )
     measure.add_argument(
         "--total-min", type=_minutes, help="Elapsed minutes including waits"
     )
-    measure.add_argument("--method", choices=("klipper", "manual"), default="klipper")
+    measure.add_argument(
+        "--method",
+        choices=("klipper", "manual"),
+        default="klipper",
+        help="How the clip was made (default: klipper)",
+    )
 
     auto = subcommands.add_parser(
         "auto", help="Transcribe, select and export clips offline"
     )
-    auto.add_argument("source", type=Path)
-    auto.add_argument("--out", type=Path, default=Path("~/Movies/Klipper"))
-    auto.add_argument("--max", type=int, choices=(1, 2, 3), default=3, dest="maximum")
+    auto.add_argument("source", type=Path, help="Local recording to clip")
+    auto.add_argument(
+        "--out",
+        type=Path,
+        default=Path("~/Movies/Klipper"),
+        help="Output folder (default: ~/Movies/Klipper)",
+    )
+    auto.add_argument(
+        "--max",
+        type=int,
+        choices=(1, 2, 3),
+        default=3,
+        dest="maximum",
+        help="Maximum number of clips to export (default: 3)",
+    )
     _permissions(auto, use=True)
 
     bench = subcommands.add_parser(
         "bench", help="Measure offline transcription and selection"
     )
-    bench.add_argument("source", type=Path)
+    bench.add_argument("source", type=Path, help="Local recording to measure")
     for parser in (auto, bench):
         parser.add_argument(
             "--model",
@@ -158,12 +200,26 @@ def _warnings(candidate: Candidate) -> str:
     )
 
 
+def _warning_summary(candidate: Candidate) -> str:
+    counts = Counter(flag.kind for flag in candidate.flags)
+    return ", ".join(f"{kind}×{count}" for kind, count in counts.items()) or "—"
+
+
 def _row(index: int, candidate: Candidate) -> tuple[str, ...]:
     return (
         str(index),
         _span(candidate.range),
         f"{candidate.score:g}",
         _warnings(candidate),
+    )
+
+
+def _auto_row(index: int, candidate: Candidate) -> tuple[str, ...]:
+    return (
+        str(index),
+        _span(candidate.range),
+        f"{candidate.score:g}",
+        _warning_summary(candidate),
     )
 
 
@@ -213,15 +269,17 @@ def _auto(args: argparse.Namespace) -> int:
             proof = application.proof(folder)
             if proof.revision != project.revision:
                 raise ValueError("Project changed before proof rendering.")
-            application.approve(folder, proof.revision)
+            application.approve(folder, proof.revision, mode="auto")
             exported = application.export(folder, output)
         except _ERRORS as exc:
             failed = True
             print(f"Aday {index}: {exc}", file=sys.stderr)
-            rows.append((*_row(index, candidate), "Dışa aktarılamadı"))
+            rows.append((*_auto_row(index, candidate), "Dışa aktarılamadı"))
         else:
-            rows.append((*_row(index, candidate), exported.path))
-    _table(("Aday", "Zaman", "Puan", "Uyarılar", "Çıktı yolu"), rows)
+            rows.append((*_auto_row(index, candidate), Path(exported.path).name))
+    _table(("Aday", "Zaman", "Puan", "Uyarılar", "Çıktı"), rows)
+    print(f"Çıktı klasörü: {output}")
+    print("Klipler otomatik onaylandı; paylaşmadan önce izleyin.")
     return int(failed)
 
 

@@ -8,6 +8,8 @@ from datetime import UTC, date, datetime
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal
+from unicodedata import normalize
 
 from pydantic import BaseModel
 
@@ -26,6 +28,7 @@ class Proof(BaseModel):
     sha256: SHA256
     quick: bool
     approved_at: datetime | None = None
+    approval: Literal["manual", "auto"] = "manual"
 
 
 def _manifest(folder: Path) -> Path:
@@ -77,7 +80,9 @@ def _verified(folder: Path, project: Project) -> tuple[Proof, Recipe]:
     return artifact, recipe
 
 
-def approve(folder: Path, revision: int) -> Proof:
+def approve(
+    folder: Path, revision: int, *, mode: Literal["manual", "auto"] = "manual"
+) -> Proof:
     """Approve only the verified full proof of the requested current revision."""
     folder = folder.absolute()
     with store.file_lock(folder / ".proof.lock"):
@@ -86,6 +91,7 @@ def approve(folder: Path, revision: int) -> Proof:
             raise ValueError("Only the current edit revision may be approved.")
         artifact, _ = _verified(folder, project)
         artifact.approved_at = datetime.now(UTC)
+        artifact.approval = mode
         store.atomic_write_json(_manifest(folder), artifact)
         project.edit.approved_revision = revision
         store.save_project(folder, project)
@@ -93,7 +99,9 @@ def approve(folder: Path, revision: int) -> Proof:
 
 
 def _name(value: str) -> str:
-    return re.sub(r"[^\w.-]+", "_", value).strip("._")[:48] or "clip"
+    """Make a filesystem-safe slug that keeps Turkish letters."""
+    slug = re.sub(r"[^\w.-]+|_+", "-", normalize("NFC", value))
+    return re.sub(r"-{2,}", "-", slug).strip("-.")[:48] or "clip"
 
 
 def _reserve(directory: Path, stem: str, cleanup: ExitStack) -> Path:
@@ -133,7 +141,15 @@ def export(folder: Path, output_dir: Path | None = None) -> Export:
             (output_dir or Path.home() / "Movies" / "Klipper").expanduser().absolute()
         )
         directory.mkdir(parents=True, exist_ok=True)
-        stem = f"{date.today()}_{_name(Path(project.source.path).stem)}_{_name(edit.candidate_id)}"
+        order = next(
+            (
+                number
+                for number, candidate in enumerate(project.candidates, 1)
+                if candidate.id == edit.candidate_id
+            ),
+            1,
+        )
+        stem = f"{date.today()}_{_name(Path(project.source.path).stem)}_c{order}"
         with TemporaryDirectory(dir=directory) as staging:
             copy = Path(staging) / "proof.mp4"
             shutil.copyfile(artifact.path, copy)
@@ -154,6 +170,7 @@ def export(folder: Path, output_dir: Path | None = None) -> Export:
                 "source_sha256": project.source_sha256,
                 "range": edit.range.model_dump(),
                 "candidate_id": edit.candidate_id,
+                "approval": artifact.approval,
                 "permission": project.permission.model_dump(),
                 "model_id": recipe.transcript.model_id,
                 "model_sha256": recipe.transcript.model_sha256,
