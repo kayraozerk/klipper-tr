@@ -10,9 +10,9 @@ def make_transcript(*entries: tuple[int, int, str, bool]) -> Transcript:
     return Transcript(
         schema_version=1,
         project_id=UUID("12ae9c47-573b-430c-94af-5a50d603ba89"),
-        source_sha256="synthetic-source",
+        source_sha256="a" * 64,
         model_id="synthetic-model",
-        model_sha256="synthetic-model-hash",
+        model_sha256="b" * 64,
         engine_version="0.0.0",
         language="tr",
         cache_key="synthetic-cache",
