@@ -1,0 +1,21 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Caption,Inter,68,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,7,0,2,0,0,0,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.00,0:00:00.44,Caption,,0,0,0,,{\pos(515,1382)\fs68}{\1c&H5EE4FF&}İLK{\1c&HFFFFFF&} \{IŞIK\}\⁠N
+Dialogue: 0,0:00:00.44,0:00:00.46,Caption,,0,0,0,,{\pos(515,1382)\fs68}İLK \{IŞIK\}\⁠N
+Dialogue: 0,0:00:00.46,0:00:01.05,Caption,,0,0,0,,{\pos(515,1382)\fs68}İLK {\1c&H5EE4FF&}\{IŞIK\}\⁠N{\1c&HFFFFFF&}
+Dialogue: 0,0:00:01.05,0:00:01.17,Caption,,0,0,0,,{\pos(515,1382)\fs68}İLK \{IŞIK\}\⁠N
+Dialogue: 0,0:00:01.24,0:00:01.32,Caption,,0,0,0,,{\pos(515,1382)\fs68}VE ŞİŞ
+Dialogue: 0,0:00:01.32,0:00:01.67,Caption,,0,0,0,,{\pos(515,1382)\fs68}{\1c&H5EE4FF&}VE{\1c&HFFFFFF&} ŞİŞ
+Dialogue: 0,0:00:01.67,0:00:02.45,Caption,,0,0,0,,{\pos(515,1382)\fs68}VE {\1c&H5EE4FF&}ŞİŞ{\1c&HFFFFFF&}
+Dialogue: 0,0:00:02.45,0:00:02.57,Caption,,0,0,0,,{\pos(515,1382)\fs68}VE ŞİŞ

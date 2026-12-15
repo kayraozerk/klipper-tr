@@ -1,0 +1,104 @@
+"""Validated caption and brand presets for a vertical Reels canvas."""
+
+from pathlib import Path
+from typing import Annotated, Literal, Self
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+WIDTH, HEIGHT = 1080, 1920
+LEFT, TOP, RIGHT, BOTTOM = 90, 220, WIDTH - 140, HEIGHT - 380
+SAFE_WIDTH = RIGHT - LEFT
+_ASSETS = Path(__file__).resolve().parent
+
+Color = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+Fraction = Annotated[float, Field(ge=0, le=1)]
+
+
+class _Config(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class Font(_Config):
+    """Inter Bold and its caption size in pixels."""
+
+    aile: Literal["Inter"]
+    kalinlik: Literal[700]
+    boyut: Annotated[int, Field(ge=64, le=72)]
+    dizin: Annotated[str, Field(min_length=1)]
+
+    @property
+    def path(self) -> Path:
+        """Find the font using a packaged or explicit directory."""
+        return _ASSETS / self.dizin / "Inter-Bold.ttf"
+
+
+class Colors(_Config):
+    """Text, outline, highlight and optional 60% opaque box colors."""
+
+    metin: Color
+    kontur: Color
+    vurgu: Color | None = None
+    kutu: Color | None = None
+    dolgu: Color
+
+
+class Subtitle(_Config):
+    """Caption position, layout and reading-speed settings."""
+
+    y_konum: Fraction
+    max_satir: Literal[1, 2]
+    buyuk_harf: bool
+    max_kr_sn: Annotated[float, Field(gt=0, le=17)] = 17
+    kontur_px: Annotated[int, Field(ge=6, le=8)] = 7
+    grup_kelime: Annotated[int, Field(ge=2, le=12)] = 3
+
+
+class UpperBand(_Config):
+    """Brand metadata for the optional upper band."""
+
+    metin: str
+    y: Fraction
+    goster: bool
+
+
+class Audio(_Config):
+    """Brand metadata for the intended audio loudness."""
+
+    lufs: Annotated[float, Field(ge=-70, le=0)]
+
+
+class CaptionStyle(_Config):
+    """A brand template with logo overlays disabled."""
+
+    ad: Annotated[str, Field(min_length=1)]
+    font: Font
+    renk: Colors
+    altyazi: Subtitle
+    ust_bant: UpperBand
+    logo: None = None
+    ses: Audio
+
+    @property
+    def anchor_y(self) -> int:
+        """Return the bottom-center alignment position in script pixels."""
+        return round(self.altyazi.y_konum * HEIGHT)
+
+    @model_validator(mode="after")
+    def validate_position(self) -> Self:
+        """Reserve enough vertical space for the full caption stack."""
+        outline = self.altyazi.kontur_px
+        stack = self.font.boyut * self.altyazi.max_satir * 1.5
+        if self.anchor_y - stack - outline < TOP or self.anchor_y + outline > BOTTOM:
+            raise ValueError("caption position exceeds the Reels safe area")
+        return self
+
+
+def load_style(preset: str | Path = "reels") -> CaptionStyle:
+    """Load a bundled preset by name or a custom YAML file by path."""
+    path = (
+        _ASSETS / "sablonlar" / f"{preset}.yaml"
+        if isinstance(preset, str) and preset in {"reels", "sade"}
+        else Path(preset)
+    )
+    return CaptionStyle.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
