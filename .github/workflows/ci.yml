@@ -24,7 +24,18 @@ jobs:
         with:
           version: latest-known
           require-checksums: true
+      - name: Install FFmpeg on Ubuntu
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+      - name: Install FFmpeg with libass on macOS
+        if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg-full
+          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked --all-groups
       - run: uv run --no-sync ruff check
       - run: uv run --no-sync ruff format --check
+      - run: uv run --no-sync klipper doctor
       - run: uv run --no-sync pytest
