@@ -1,0 +1,528 @@
+{
+  "$defs": {
+    "Annotation": {
+      "additionalProperties": false,
+      "description": "Editorial metadata for a transcript sentence.",
+      "properties": {
+        "sentence_id": {
+          "minLength": 1,
+          "title": "Sentence Id",
+          "type": "string"
+        },
+        "speaker": {
+          "enum": [
+            "konuk",
+            "sunucu",
+            "bilinmiyor"
+          ],
+          "title": "Speaker",
+          "type": "string"
+        },
+        "corrected_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Corrected Text"
+        },
+        "topics": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Topics",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sentence_id",
+        "speaker",
+        "topics"
+      ],
+      "title": "Annotation",
+      "type": "object"
+    },
+    "Candidate": {
+      "additionalProperties": false,
+      "description": "A proposed or manually selected clip.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "sentence_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Sentence Ids",
+          "type": "array"
+        },
+        "first_sentence": {
+          "title": "First Sentence",
+          "type": "string"
+        },
+        "score": {
+          "title": "Score",
+          "type": "number"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Reasons",
+          "type": "array"
+        },
+        "flags": {
+          "items": {
+            "$ref": "#/$defs/CandidateFlag"
+          },
+          "title": "Flags",
+          "type": "array"
+        },
+        "origin": {
+          "enum": [
+            "manuel",
+            "öneri"
+          ],
+          "title": "Origin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "range",
+        "sentence_ids",
+        "first_sentence",
+        "score",
+        "reasons",
+        "flags",
+        "origin"
+      ],
+      "title": "Candidate",
+      "type": "object"
+    },
+    "CandidateFlag": {
+      "additionalProperties": false,
+      "description": "A selection flag and the text it matched.",
+      "properties": {
+        "kind": {
+          "minLength": 1,
+          "title": "Kind",
+          "type": "string"
+        },
+        "match": {
+          "title": "Match",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "match"
+      ],
+      "title": "CandidateFlag",
+      "type": "object"
+    },
+    "Cue": {
+      "additionalProperties": false,
+      "description": "A timed caption and the sentences it represents.",
+      "properties": {
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "sentence_ids": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Sentence Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "range",
+        "text",
+        "sentence_ids"
+      ],
+      "title": "Cue",
+      "type": "object"
+    },
+    "Edit": {
+      "additionalProperties": false,
+      "description": "Current clip edit, captions, and approval.",
+      "properties": {
+        "candidate_id": {
+          "minLength": 1,
+          "title": "Candidate Id",
+          "type": "string"
+        },
+        "range": {
+          "$ref": "#/$defs/Range"
+        },
+        "layout": {
+          "enum": [
+            "fit",
+            "crop"
+          ],
+          "title": "Layout",
+          "type": "string"
+        },
+        "crop_rect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NormalizedRect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "protected_regions": {
+          "items": {
+            "$ref": "#/$defs/NormalizedRect"
+          },
+          "title": "Protected Regions",
+          "type": "array"
+        },
+        "style_id": {
+          "minLength": 1,
+          "title": "Style Id",
+          "type": "string"
+        },
+        "cues": {
+          "items": {
+            "$ref": "#/$defs/Cue"
+          },
+          "title": "Cues",
+          "type": "array"
+        },
+        "approved_revision": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approved Revision"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "range",
+        "layout",
+        "protected_regions",
+        "style_id",
+        "cues"
+      ],
+      "title": "Edit",
+      "type": "object"
+    },
+    "Export": {
+      "additionalProperties": false,
+      "description": "A render receipt for an approved edit revision.",
+      "properties": {
+        "edit_revision": {
+          "minimum": 0,
+          "title": "Edit Revision",
+          "type": "integer"
+        },
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "sha256": {
+          "minLength": 1,
+          "title": "Sha256",
+          "type": "string"
+        },
+        "render_key": {
+          "minLength": 1,
+          "title": "Render Key",
+          "type": "string"
+        },
+        "approved_at": {
+          "format": "date-time",
+          "title": "Approved At",
+          "type": "string"
+        },
+        "app_version": {
+          "minLength": 1,
+          "title": "App Version",
+          "type": "string"
+        },
+        "verified": {
+          "title": "Verified",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "edit_revision",
+        "path",
+        "sha256",
+        "render_key",
+        "approved_at",
+        "app_version",
+        "verified"
+      ],
+      "title": "Export",
+      "type": "object"
+    },
+    "NormalizedRect": {
+      "additionalProperties": false,
+      "description": "A positive rectangle within normalized image coordinates.",
+      "properties": {
+        "x": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Y",
+          "type": "number"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Width",
+          "type": "number"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "maximum": 1,
+          "title": "Height",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "title": "NormalizedRect",
+      "type": "object"
+    },
+    "Permission": {
+      "additionalProperties": false,
+      "description": "Record permissions granted for the source.",
+      "properties": {
+        "use": {
+          "title": "Use",
+          "type": "boolean"
+        },
+        "demo": {
+          "title": "Demo",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "use",
+        "demo"
+      ],
+      "title": "Permission",
+      "type": "object"
+    },
+    "Range": {
+      "additionalProperties": false,
+      "description": "A half-open interval in milliseconds on the source timeline.",
+      "properties": {
+        "start_ms": {
+          "minimum": 0,
+          "title": "Start Ms",
+          "type": "integer"
+        },
+        "end_ms": {
+          "minimum": 0,
+          "title": "End Ms",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start_ms",
+        "end_ms"
+      ],
+      "title": "Range",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "description": "Media metadata and the selected source section.",
+      "properties": {
+        "path": {
+          "minLength": 1,
+          "title": "Path",
+          "type": "string"
+        },
+        "duration_ms": {
+          "exclusiveMinimum": 0,
+          "title": "Duration Ms",
+          "type": "integer"
+        },
+        "width": {
+          "exclusiveMinimum": 0,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "exclusiveMinimum": 0,
+          "title": "Height",
+          "type": "integer"
+        },
+        "rotation_deg": {
+          "title": "Rotation Deg",
+          "type": "integer"
+        },
+        "video_index": {
+          "minimum": 0,
+          "title": "Video Index",
+          "type": "integer"
+        },
+        "audio_index": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Audio Index"
+        },
+        "section": {
+          "$ref": "#/$defs/Range"
+        }
+      },
+      "required": [
+        "path",
+        "duration_ms",
+        "width",
+        "height",
+        "rotation_deg",
+        "video_index",
+        "audio_index",
+        "section"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "The editable project document.",
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "project_id": {
+      "format": "uuid",
+      "title": "Project Id",
+      "type": "string"
+    },
+    "source_sha256": {
+      "minLength": 1,
+      "title": "Source Sha256",
+      "type": "string"
+    },
+    "revision": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    },
+    "permission": {
+      "$ref": "#/$defs/Permission"
+    },
+    "cache_key": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cache Key"
+    },
+    "annotations": {
+      "items": {
+        "$ref": "#/$defs/Annotation"
+      },
+      "title": "Annotations",
+      "type": "array"
+    },
+    "candidates": {
+      "items": {
+        "$ref": "#/$defs/Candidate"
+      },
+      "title": "Candidates",
+      "type": "array"
+    },
+    "edit": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Edit"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "exports": {
+      "items": {
+        "$ref": "#/$defs/Export"
+      },
+      "title": "Exports",
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "project_id",
+    "source_sha256",
+    "source",
+    "permission"
+  ],
+  "title": "Project",
+  "type": "object"
+}

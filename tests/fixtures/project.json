@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "project_id": "12ae9c47-573b-430c-94af-5a50d603ba89",
+  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "revision": 3,
+  "source": {
+    "path": "synthetic.mp4",
+    "duration_ms": 4000,
+    "width": 1920,
+    "height": 1080,
+    "rotation_deg": 0,
+    "video_index": 0,
+    "audio_index": 1,
+    "section": {"start_ms": 0, "end_ms": 4000}
+  },
+  "permission": {"use": true, "demo": false, "note": "Synthetic fixture"},
+  "cache_key": "synthetic-cache",
+  "annotations": [
+    {"sentence_id": "s1", "speaker": "konuk", "corrected_text": "Hello.", "topics": ["greeting"]}
+  ],
+  "candidates": [
+    {
+      "id": "c1",
+      "range": {"start_ms": 100, "end_ms": 2000},
+      "sentence_ids": ["s1", "s2"],
+      "first_sentence": "Hello.",
+      "score": 0.5,
+      "reasons": ["Complete sentence"],
+      "flags": [{"kind": "greeting", "match": "Hello"}],
+      "origin": "öneri"
+    }
+  ],
+  "edit": {
+    "candidate_id": "c1",
+    "range": {"start_ms": 100, "end_ms": 2000},
+    "layout": "crop",
+    "crop_rect": {"x": 0.25, "y": 0, "width": 0.5, "height": 1},
+    "protected_regions": [{"x": 0.4, "y": 0.1, "width": 0.2, "height": 0.3}],
+    "style_id": "word-highlight",
+    "cues": [
+      {"range": {"start_ms": 100, "end_ms": 1000}, "text": "Hello.", "sentence_ids": ["s1"]},
+      {"range": {"start_ms": 1000, "end_ms": 2000}, "text": "Welcome.", "sentence_ids": ["s2"]}
+    ],
+    "approved_revision": 3
+  },
+  "exports": []
+}

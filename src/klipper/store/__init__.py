@@ -1,0 +1,183 @@
+"""Read and write a local Klipper project directory."""
+
+import fcntl
+import json
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from typing import TypeVar
+
+from klipper.domain import SCHEMA_VERSION, Project, Transcript
+
+_PROJECT = "project.json"
+_TRANSCRIPT = "transcript.json"
+_Document = TypeVar("_Document", Project, Transcript)
+
+
+class UnsupportedSchemaVersionError(ValueError):
+    """The document declares a schema version this app cannot read."""
+
+    def __init__(self, path: Path, version: object) -> None:
+        self.path = path
+        self.version = version
+        super().__init__(f"{path}: unsupported schema_version {version!r}")
+
+
+class ProjectLockedError(RuntimeError):
+    """Another writer holds the project directory lock."""
+
+
+class ProjectConflictError(ValueError):
+    """The project on disk has a different identity or revision."""
+
+
+class TranscriptLinkError(ValueError):
+    """The project cannot use the requested transcript."""
+
+
+class ImmutableTranscriptError(ValueError):
+    """A different transcript already occupies the transcript file."""
+
+
+def _check_schema_version(path: Path, data: bytes) -> None:
+    document = json.loads(data)
+    version = document.get("schema_version") if isinstance(document, dict) else None
+    if type(version) is not int or version != SCHEMA_VERSION:
+        raise UnsupportedSchemaVersionError(path, version)
+
+
+def _read_document(path: Path, model: type[_Document]) -> _Document:
+    data = path.read_bytes()
+    _check_schema_version(path, data)
+    return model.model_validate_json(data)
+
+
+def _read_optional(path: Path, model: type[_Document]) -> _Document | None:
+    try:
+        return _read_document(path, model)
+    except FileNotFoundError:
+        return None
+
+
+@contextmanager
+def _writer_lock(folder: Path) -> Iterator[None]:
+    folder.mkdir(parents=True, exist_ok=True)
+    # Keep the lock file in place so all writers open the same inode.
+    with (folder / ".klipper.lock").open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ProjectLockedError(f"project folder is locked: {folder}") from error
+        yield
+
+
+def _write_atomic(path: Path, document: Project | Transcript) -> None:
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(
+            dir=path.parent, prefix=f".{path.name}.", delete=False
+        ) as file:
+            temporary_path = Path(file.name)
+            file.write(f"{document.model_dump_json(indent=2)}\n".encode())
+            file.flush()
+            os.fsync(file.fileno())
+        _read_document(temporary_path, type(document))
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def _linked_transcript(folder: Path, project: Project) -> Transcript | None:
+    transcript = None
+    if project.cache_key is not None:
+        transcript = _read_optional(folder / _TRANSCRIPT, Transcript)
+        if transcript is None:
+            raise TranscriptLinkError("project references a missing transcript.json")
+    try:
+        project.validate_transcript(transcript)
+    except ValueError as error:
+        raise TranscriptLinkError(str(error)) from error
+    return transcript
+
+
+def open_project(folder: Path) -> Project:
+    """Open a project and verify its declared transcript and references."""
+    project = _read_document(folder / _PROJECT, Project)
+    _linked_transcript(folder, project)
+    return project
+
+
+def load_transcript(folder: Path) -> Transcript | None:
+    """Load the project's validated transcript when a link is present."""
+    project = _read_document(folder / _PROJECT, Project)
+    return _linked_transcript(folder, project)
+
+
+def save_transcript(folder: Path, transcript: Transcript) -> Transcript:
+    """Store the transcript once, before setting the project's cache_key."""
+    path = folder / _TRANSCRIPT
+    # Inspect existing versions before creating the lock file.
+    _read_optional(folder / _PROJECT, Project)
+    _read_optional(path, Transcript)
+    transcript = Transcript.model_validate(transcript)
+    with _writer_lock(folder):
+        project = _read_optional(folder / _PROJECT, Project)
+        current = _read_optional(path, Transcript)
+        if current is not None and current != transcript:
+            raise ImmutableTranscriptError(
+                "transcript.json already contains a transcript"
+            )
+        if project is not None:
+            try:
+                if project.cache_key is None:
+                    transcript.validate_source(
+                        project.source_sha256, project.source.duration_ms
+                    )
+                else:
+                    project.validate_transcript(transcript)
+            except ValueError as error:
+                raise TranscriptLinkError(str(error)) from error
+        if current is None:
+            _write_atomic(path, transcript)
+        return transcript
+
+
+def _content(project: Project) -> dict[str, object]:
+    # Approval and export receipts describe a revision of the editable content.
+    return project.model_dump(
+        exclude={"revision": True, "exports": True, "edit": {"approved_revision"}}
+    )
+
+
+def save_project(folder: Path, project: Project) -> Project:
+    """Validate and atomically save a project, returning its persisted revision."""
+    path = folder / _PROJECT
+    # Inspect existing versions before creating the lock file.
+    _read_optional(path, Project)
+    project = Project.model_validate(project)
+    _linked_transcript(folder, project)
+    with _writer_lock(folder):
+        current = _read_optional(path, Project)
+        if current is not None:
+            if (
+                project.project_id != current.project_id
+                or project.revision != current.revision
+            ):
+                raise ProjectConflictError(
+                    "project identity or revision has changed on disk"
+                )
+            if project == current:
+                return current
+            if _content(project) != _content(current):
+                edit = project.edit
+                if edit is not None:
+                    edit = edit.model_copy(update={"approved_revision": None})
+                project = project.model_copy(
+                    update={"revision": current.revision + 1, "edit": edit}
+                )
+        _linked_transcript(folder, project)
+        _write_atomic(path, project)
+        return project
