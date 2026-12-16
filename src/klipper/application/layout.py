@@ -42,3 +42,16 @@ def video_name(video: Path) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name)
     name = name.lstrip(". ").rstrip(". ")
     return name or "video"
+
+
+def project_folder(path: Path) -> Path:
+    """Resolve a project path the same way in the CLI and the desktop.
+
+    An output folder whose `.klipper/project.json` exists always means that
+    project, even if the folder itself also holds a `project.json`.
+    """
+    path = path.expanduser().absolute()
+    inner = path / PROJECT_FOLDER
+    if (inner / "project.json").is_file():
+        return inner
+    return path

@@ -11,6 +11,7 @@ requires-python = ">=3.11,<3.12"
 license = "MIT"
 license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "src/klipper/captions/fonts/OFL.txt"]
 dependencies = [
+    "numpy>=1.26,<3",
     "pillow>=11,<13",
     "pydantic>=2,<3",
     "pyyaml>=6,<7",

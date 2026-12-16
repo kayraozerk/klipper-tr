@@ -103,7 +103,9 @@ def build_parser() -> argparse.ArgumentParser:
     transcribe_parser = subcommands.add_parser(
         "transcribe", help="Transcribe a local project offline"
     )
-    transcribe_parser.add_argument("project", type=Path, help="Project folder")
+    transcribe_parser.add_argument(
+        "project", type=session.project, help="Project or output folder"
+    )
     session.language_option(transcribe_parser)
     transcribe_parser.add_argument(
         "--force",
@@ -121,7 +123,9 @@ def build_parser() -> argparse.ArgumentParser:
         ("export", "Copy the approved proof with SRT and JSON sidecars"),
     ):
         action = subcommands.add_parser(command, help=description)
-        action.add_argument("project", type=Path, help="Project folder")
+        action.add_argument(
+            "project", type=session.project, help="Project or output folder"
+        )
         action.add_argument(
             "--candidate",
             help="Fail unless the current edit belongs to this candidate ID or row",

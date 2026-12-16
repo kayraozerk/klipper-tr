@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from klipper import captions, render, store
 from klipper.domain import SHA256, Export, Project
+from klipper.media import MediaError
 
 from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import Recipe, digest, prepare
@@ -70,6 +71,25 @@ def proof(
                 store.save_project(folder, current)
             store.atomic_write_json(manifest, artifact)
         return artifact
+
+
+def proof_current(folder: Path) -> bool:
+    """Report whether the saved full proof still matches the current recipe.
+
+    An approval made before a recipe change (e.g. a new loudness method) keeps
+    its revision but needs a new full proof. The source file is not hashed.
+    """
+    folder = folder.absolute()
+    manifest = _manifest(folder)
+    try:
+        artifact = Proof.model_validate_json(manifest.read_bytes())
+        project = store.open_project(folder)
+        if artifact.quick or artifact.revision != project.revision:
+            return False
+        key = prepare(folder, project, verify_source=False).render_key
+    except (OSError, ValueError, RuntimeError, MediaError):
+        return False
+    return key == artifact.render_key
 
 
 def _verified(folder: Path, project: Project) -> tuple[Proof, Recipe]:
@@ -219,6 +239,20 @@ def export(
                 "permission": project.permission.model_dump(),
                 "model_id": recipe.transcript.model_id,
                 "model_sha256": recipe.transcript.model_sha256,
+                "framing": {
+                    "requested": recipe.framing.requested,
+                    "layout": recipe.framing.layout,
+                    "crop_rect": (
+                        recipe.framing.crop.model_dump()
+                        if recipe.framing.crop
+                        else None
+                    ),
+                    "protected_regions": [
+                        region.model_dump() for region in edit.protected_regions
+                    ],
+                    "lower_third": recipe.framing.lower_third,
+                    "caption_y": recipe.framing.anchor_y,
+                },
             }
             captions.write_srt(recipe.track, video.with_suffix(".srt"))
             store.atomic_write_json(video.with_suffix(".json"), receipt)

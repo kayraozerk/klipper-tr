@@ -1,11 +1,13 @@
-"""Encode and inspect fit clips with the system FFmpeg tools."""
+"""Encode and inspect fit or cropped clips with the system FFmpeg tools."""
 
 import hashlib
 import json
 import math
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
+from unicodedata import normalize
 
 from ..domain import Range
 from ._probe import _positive_fraction, _probe_json, _rotation
@@ -14,30 +16,58 @@ from ._tools import MediaError, find_tool, run_tool
 DEFAULT_SIZE = (1080, 1920)
 DEFAULT_PRESET = "veryfast"
 DEFAULT_CRF = 23
+TRUE_PEAK = -1.5
+LOUDNESS_RANGE = 11
 
 
 @dataclass(frozen=True, slots=True)
 class RenderSpec:
-    """Fit recipe with zero-based track positions within each media type."""
+    """Fit or fixed-crop recipe with zero-based track positions per media type.
+
+    For the crop layout, ``display`` is the stream's square-pixel, oriented size
+    and ``crop`` an even ``(x, y, width, height)`` pixel rectangle within it; the
+    crop is scaled to fill the whole canvas. ``pad`` fills the fit canvas.
+    """
 
     source: Path | str
     range: Range
     audio_index: int = 0
-    layout: Literal["fit"] = "fit"
+    layout: Literal["fit", "crop"] = "fit"
     size: tuple[int, int] = DEFAULT_SIZE
     preset: str = DEFAULT_PRESET
     crf: int = DEFAULT_CRF
     vf_extra: str | None = None
     video_index: int = 0
     target_lufs: float | None = None
+    crop: tuple[int, int, int, int] | None = None
+    pad: str = "#000000"
+    display: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source", Path(self.source).absolute())
         object.__setattr__(self, "range", Range.model_validate(self.range))
         if self.target_lufs is not None and not -70 <= self.target_lufs <= -5:
             raise MediaError("Loudness target must be between -70 and -5 LUFS.")
-        if self.layout != "fit":
-            raise MediaError("Only fit layout is supported.")
+        if self.layout not in ("fit", "crop"):
+            raise MediaError("Layout must be fit or crop.")
+        if (self.layout == "crop") != (self.crop is not None) or (
+            (self.crop is None) != (self.display is None)
+        ):
+            raise MediaError("A crop needs its display size, and only in crop layout.")
+        if self.crop is not None:
+            x, y, w, h = self.crop
+            shown_w, shown_h = self.display
+            numbers = (x, y, w, h, shown_w, shown_h)
+            if (
+                any(type(n) is not int or n < 0 or n % 2 for n in numbers)
+                or w < 2
+                or h < 2
+                or x + w > shown_w
+                or y + h > shown_h
+            ):
+                raise MediaError("The crop must be even pixels inside the frame.")
+        if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.pad):
+            raise MediaError("Pad color must be #RRGGBB.")
         if len(self.size) != 2 or any(
             type(n) is not int or n < 2 or n % 2 for n in self.size
         ):
@@ -49,11 +79,20 @@ class RenderSpec:
     def render_key(self) -> str:
         """Return the SHA-256 of the canonical recipe, excluding the output path."""
         payload = asdict(self)
+        # Defaults added after 0.4.0 stay out of the key so old recipes keep it.
+        if self.crop is None:
+            del payload["crop"]
+            del payload["display"]
+        if self.pad.lower() == "#000000":
+            del payload["pad"]
         if self.target_lufs is None:
             del payload["target_lufs"]
         else:
-            payload["normalization"] = "loudnorm-offset-v1"
-        payload["source"] = str(self.source)
+            payload["normalization"] = f"loudnorm-2pass-checked-v2:TP={TRUE_PEAK}"
+        # macOS may hand the same path to another process in decomposed form.
+        payload["source"] = normalize("NFC", str(self.source))
+        if self.vf_extra is not None:
+            payload["vf_extra"] = normalize("NFC", self.vf_extra)
         payload["range"] = self.range.model_dump()
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
@@ -63,9 +102,12 @@ def _seconds(milliseconds: int) -> str:
     return f"{milliseconds // 1000}.{milliseconds % 1000:03}"
 
 
-def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
-    """Measure the same trimmed samples before applying loudnorm's gain correction."""
-    base = f"{trim},loudnorm=I={target}:TP=-1"
+def _loudnorm(target: float) -> str:
+    return f"loudnorm=I={target}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
+
+
+def _measure(inputs: list[str], stream: int, chain: str, target: float) -> dict:
+    """Run loudnorm's analysis after an audio chain and return its JSON report."""
     result = run_tool(
         find_tool("ffmpeg"),
         [
@@ -76,7 +118,7 @@ def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
             "-map",
             f"0:{stream}",
             "-af",
-            f"{base}:print_format=json",
+            f"{chain},{_loudnorm(target)}:print_format=json",
             "-f",
             "null",
             "-",
@@ -88,13 +130,65 @@ def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
         report, _ = json.JSONDecoder().raw_decode(
             result.stderr[result.stderr.rindex("{") :]
         )
-        offset = float(report["target_offset"])
+        return {
+            key: float(report[key])
+            for key in (
+                "input_i",
+                "input_tp",
+                "input_lra",
+                "input_thresh",
+                "target_offset",
+            )
+        }
     except (ValueError, KeyError, TypeError) as exc:
         raise MediaError("FFmpeg returned no loudness measurement.") from exc
+
+
+def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
+    """Measure the trimmed samples, then apply loudnorm with those measurements.
+
+    The second pass runs in linear mode when the gain keeps the true peak under
+    the limit; otherwise FFmpeg falls back to its dynamic mode, whose limiter
+    lands about 1 LU low on speech. A check of that result corrects the offset.
+    """
+    measured = _measure(inputs, stream, trim, target)
     # Silence and very short intervals have no finite integrated loudness.
-    if not math.isfinite(offset):
+    if not all(map(math.isfinite, measured.values())):
         return trim
-    return f"{base}:offset={offset},aresample=48000"
+
+    def apply(offset: float) -> str:
+        return (
+            f"{trim},{_loudnorm(target)}"
+            f":measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
+            f":measured_LRA={measured['input_lra']}"
+            f":measured_thresh={measured['input_thresh']}"
+            f":offset={offset:.2f}:linear=true,aresample=48000"
+        )
+
+    offset = measured["target_offset"]
+    result = _measure(inputs, stream, apply(offset), target)["input_i"]
+    if math.isfinite(result) and abs(target - result) > 0.2:
+        offset += max(-3.0, min(3.0, target - result))
+    return apply(offset)
+
+
+def _picture(spec: "RenderSpec") -> str:
+    """Fit the picture on the padded canvas, or crop it to fill the canvas."""
+    width, height = spec.size
+    if spec.crop is not None:
+        shown_w, shown_h = spec.display
+        x, y, w, h = spec.crop
+        # Crop square display pixels on the 4:2:0 grid, exactly as checked.
+        return (
+            f"scale={shown_w}:{shown_h},setsar=1,crop={w}:{h}:{x}:{y},"
+            f"scale={width}:{height},setsar=1"
+        )
+    # Autorotation runs before these filters, so DAR includes oriented pixels and SAR.
+    return (
+        f"scale=w='max(2,trunc(min({width},{height}*dar)/2)*2)'"
+        f":h='max(2,trunc(min({height},{width}/dar)/2)*2)',"
+        f"setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:0x{spec.pad[1:]}"
+    )
 
 
 def encode_fit(
@@ -102,14 +196,8 @@ def encode_fit(
 ) -> None:
     """Seek near the interval, then trim both streams on the source clock."""
     interval = spec.range
-    width, height = spec.size
     start, end = _seconds(interval.start_ms), _seconds(interval.end_ms)
-    # Autorotation runs before these filters, so DAR includes oriented pixels and SAR.
-    fit = (
-        f"scale=w='max(2,trunc(min({width},{height}*dar)/2)*2)'"
-        f":h='max(2,trunc(min({height},{width}/dar)/2)*2)',"
-        f"setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
-    )
+    fit = _picture(spec)
     if spec.vf_extra:
         fit = f"{fit},{spec.vf_extra}"
     inputs = [

@@ -100,6 +100,10 @@ FIELDS = {
     "reset_captions": "Altyazı düzeltmelerini sil, otomatiğe dön",
     "add_term": "Sözlüğe eklenecek yazım",
     "dry_run": "Yalnız kaydedilecek dosya adını göster",
+    "frame": "Kadraj modu",
+    "crop": "9:16 kırpma dikdörtgeni (x,y,g,y; 0–1)",
+    "protect": "Korunan bölgeler (x,y,g,y; 0–1), birden çoksa boşlukla ayırın",
+    "clear_protect": "Bütün korunan bölgeleri kaldır",
 }
 CHOICES = {
     "yes": "Evet",
@@ -111,6 +115,8 @@ CHOICES = {
     "word": "Kelime",
     "sentence": "Cümle",
     "free": "Serbest",
+    "fit": "Sığdır (fit)",
+    "crop": "Sabit 9:16 kırpma",
 }
 PREVIEW = "Önizleme   /   9:16"
 INSPECT = "İnceleme"
@@ -142,6 +148,7 @@ APPROVE = "Onayla"
 EXPORT = "Dışa aktar"
 APPROVAL = "Onay gerekli"
 APPROVED = "Onaylandı"
+REPROOF = "Yeniden prova gerekli"
 FORMAT = "1080 × 1920   ·   H.264   ·   AAC   ·   {} LUFS\nMP4 + SRT + JSON"
 MEASURE = "Ölçüm"
 SAVE_MEASURE = "Ölçümü kaydet"
@@ -195,8 +202,18 @@ AUTOMATIC = "Otomatik altyazı"
 SELECT_CUE = "Önce bir altyazı satırı seçin."
 MODE = "Kadraj modu"
 FIT = "Sığdır (fit)"
-CROP_LATER = "Sabit kırpma   ·   v0.4'te"
-FRAMING_NOTE = "Şimdilik yalnız sığdırma var: görüntünün tamamı 9:16 çerçeveye sığar. Sürüklenebilir kırpma dikdörtgeni ve korunan bölge (logo, konuk) çizimi v0.4'te gelecek. Çizgiler Instagram Reels güvenli alanını ve altyazı konumunu gösterir."
+CROP = "Sabit 9:16 kırpma"
+FRAMING_NOTE = "Kaynak karesinde 9:16 dikdörtgeni sürükleyin, tekerlekle büyütüp küçültün. Logo veya konuğu korumak için “Korunan bölge çiz” seçiliyken üzerine dikdörtgen çizin. Kırpma korunan bir bölgeyi keserse klip otomatik olarak sığdırılır. Kadraj değişikliği dökümü yeniden çalıştırmaz, onayı düşürür. Sağdaki çizgiler Instagram Reels güvenli alanını ve altyazı konumunu gösterir."
+SOURCE_FRAME = "Kaynak karesi"
+RESULT_FRAME = "9:16 sonuç"
+DRAW_REGION = "Korunan bölge çiz"
+UNDO_REGION = "Son bölgeyi sil"
+CLEAR_REGIONS = "Bölgeleri temizle"
+SAVE_FRAME = "Kadrajı kaydet"
+REGIONS = "Korunan bölge: {}"
+NO_STILL = "Kaynak karesi okunamadı; şematik önizleme gösteriliyor."
+FALLBACK_PREVIEW = "Kırpma korunan bölgeyi kesiyor → sığdır (fit)"
+LOWER_THIRD = "alt bant"
 EDIT_ERROR = "Düzeltme görünümü açılamadı"
 EXPORT_TITLE = "Dışa aktar"
 TEMPLATE = "Altyazı şablonu"

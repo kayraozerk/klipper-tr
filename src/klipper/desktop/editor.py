@@ -3,7 +3,7 @@
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QRectF, QSettings, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, QSettings, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QKeySequence,
@@ -11,10 +11,11 @@ from PySide6.QtGui import (
     QPainter,
     QPaintEvent,
     QPen,
+    QPixmap,
     QShortcut,
-    QStandardItemModel,
     QTextCharFormat,
     QTextCursor,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -36,15 +37,16 @@ from PySide6.QtWidgets import (
 
 from klipper import application
 from klipper.application import editing
-from klipper.captions import load_style
+from klipper.application.framing import snapped
+from klipper.application.framing import still as source_still
 from klipper.captions.style import BOTTOM, HEIGHT, LEFT, RIGHT, TOP, WIDTH
-from klipper.domain import Range, Word
+from klipper.domain import NormalizedRect, Range, Word
 from klipper.media import MediaError
 
 from . import strings as tr
 from .forms import choose_path
 from .player import Player, clock
-from .review import media_format
+from .review import fill_templates, media_format, proof_ok
 from .theme import button, label
 
 _CONTEXT_MS = 30_000
@@ -126,18 +128,207 @@ class Words(QPlainTextEdit):
                 return
 
 
+Rect = tuple[float, float, float, float]
+
+
+def rect_text(rect: Rect) -> str:
+    """Format a normalized rectangle exactly as `klipper edit` parses it."""
+    x, y, w, h = (round(v, 6) for v in rect)
+    w, h = min(w, 1.0), min(h, 1.0)
+    return f"{min(x, 1 - w):.6f},{min(y, 1 - h):.6f},{w:.6f},{h:.6f}"
+
+
+def snap_crop(rect: NormalizedRect, width: int, height: int) -> Rect:
+    """Round a crop exactly as the render does (framing.snap)."""
+    shown = snapped(rect, width, height)
+    return shown.x, shown.y, shown.width, shown.height
+
+
+def _contains(outer: Rect, inner: Rect) -> bool:
+    e = 1e-6
+    return (
+        outer[0] - e <= inner[0]
+        and outer[1] - e <= inner[1]
+        and inner[0] + inner[2] <= outer[0] + outer[2] + e
+        and inner[1] + inner[3] <= outer[1] + outer[3] + e
+    )
+
+
+class SourceView(QWidget):
+    """A source frame with a draggable 9:16 crop and drawn protected regions."""
+
+    changed = Signal()
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setMinimumSize(320, 180)
+        self.setMouseTracking(True)
+        self.pixmap: QPixmap | None = None
+        self.source = (16, 9)
+        self.crop: Rect | None = None
+        self.regions: list[Rect] = []
+        self.band: float | None = None
+        self.drawing = False
+        self._grab: tuple[float, float] | None = None
+        self._start: tuple[float, float] | None = None
+        self._draft: Rect | None = None
+
+    def image(self) -> QRectF:
+        """Return the widget rectangle the oriented source is drawn into."""
+        width, height = self.source
+        scale = min(self.width() / width, self.height() / height)
+        w, h = width * scale, height * scale
+        return QRectF((self.width() - w) / 2, (self.height() - h) / 2, w, h)
+
+    def norm(self, point: QPointF) -> tuple[float, float]:
+        area = self.image()
+        x = (point.x() - area.left()) / max(1.0, area.width())
+        y = (point.y() - area.top()) / max(1.0, area.height())
+        return min(1.0, max(0.0, x)), min(1.0, max(0.0, y))
+
+    def at(self, x: float, y: float) -> QPointF:
+        """Return the widget position of a normalized source point."""
+        area = self.image()
+        return QPointF(area.left() + x * area.width(), area.top() + y * area.height())
+
+    def box(self, rect: Rect) -> QRectF:
+        area = self.image()
+        x, y, w, h = rect
+        return QRectF(
+            area.left() + x * area.width(),
+            area.top() + y * area.height(),
+            w * area.width(),
+            h * area.height(),
+        )
+
+    def resize_crop(self, factor: float) -> None:
+        """Scale the crop around its centre on the render's even-pixel grid."""
+        if self.crop is None:
+            return
+        x, y, w, h = self.crop
+        width, height = self.source
+        new_h = min(1.0, h * factor)
+        new_w = min(1.0, new_h * height * 9 / 16 / width)
+        cx, cy = x + w / 2, y + h / 2
+        rect = NormalizedRect(
+            x=min(1 - new_w, max(0.0, cx - new_w / 2)),
+            y=min(1 - new_h, max(0.0, cy - new_h / 2)),
+            width=new_w,
+            height=new_h,
+        )
+        self.crop = snap_crop(rect, width, height)
+        self.update()
+        self.changed.emit()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = self.image()
+        if self.pixmap is not None:
+            painter.drawPixmap(area, self.pixmap, QRectF(self.pixmap.rect()))
+        else:
+            painter.fillRect(area, QColor("#36557a"))
+        if self.band is not None:
+            painter.setPen(QPen(QColor("#ffbd80"), 1.5, Qt.PenStyle.DashLine))
+            top = self.at(0, self.band)
+            painter.drawLine(top, self.at(1, self.band))
+            painter.drawText(top + QPointF(6, -4), tr.LOWER_THIRD)
+        if self.crop is not None:
+            shade = QColor(0, 0, 0, 150)
+            inside = self.box(self.crop)
+            for part in (
+                QRectF(
+                    area.left(), area.top(), inside.left() - area.left(), area.height()
+                ),
+                QRectF(
+                    inside.right(),
+                    area.top(),
+                    area.right() - inside.right(),
+                    area.height(),
+                ),
+            ):
+                painter.fillRect(part, shade)
+            painter.setPen(QPen(QColor("#68e3c1"), 2))
+            painter.drawRect(inside)
+        for rect in [*self.regions, *([self._draft] if self._draft else [])]:
+            cut = self.crop is not None and not _contains(self.crop, rect)
+            color = QColor("#ff6b6b" if cut else "#ffd166")
+            fill = QColor(color)
+            fill.setAlpha(60)
+            painter.fillRect(self.box(rect), fill)
+            painter.setPen(QPen(color, 2))
+            painter.drawRect(self.box(rect))
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        x, y = self.norm(event.position())
+        if self.drawing:
+            self._start = (x, y)
+        elif self.crop is not None and self.box(self.crop).contains(event.position()):
+            self._grab = (x - self.crop[0], y - self.crop[1])
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        x, y = self.norm(event.position())
+        if self._start is not None:
+            sx, sy = self._start
+            self._draft = (min(sx, x), min(sy, y), abs(x - sx), abs(y - sy))
+            self.update()
+        elif self._grab is not None and self.crop is not None:
+            _, _, w, h = self.crop
+            gx, gy = self._grab
+            self.crop = (
+                min(1 - w, max(0.0, x - gx)),
+                min(1 - h, max(0.0, y - gy)),
+                w,
+                h,
+            )
+            self.update()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._start is not None:
+            self.mouseMoveEvent(event)
+            draft, self._draft, self._start = self._draft, None, None
+            if draft is not None and draft[2] > 0.01 and draft[3] > 0.01:
+                self.regions.append(draft)
+                self.changed.emit()
+            self.update()
+        elif self._grab is not None:
+            self.mouseMoveEvent(event)
+            self._grab = None
+            self.changed.emit()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        self.resize_crop(1.05 if event.angleDelta().y() > 0 else 1 / 1.05)
+
+
 class Frame(QWidget):
-    """Fit layout on the 9:16 canvas with the Reels safe area and caption line."""
+    """The 9:16 canvas with the picture, Reels safe area and caption line."""
 
     def __init__(self) -> None:
         super().__init__()
         self.setMinimumSize(180, 320)
         self.source = (16, 9)
         self.anchor = HEIGHT * 3 // 4
+        self.pixmap: QPixmap | None = None
+        self.crop: Rect | None = None
+        self.regions: list[Rect] = []
+        self.fallback = False
 
-    def show_source(self, width: int, height: int, rotation: int, anchor: int) -> None:
-        self.source = (height, width) if rotation % 180 else (width, height)
+    def show_source(self, width: int, height: int, anchor: int) -> None:
+        """Use the display size (square pixels, autorotated) the render uses."""
+        self.source = (width, height)
         self.anchor = anchor
+        self.update()
+
+    def show_framing(
+        self, pixmap: QPixmap | None, crop: Rect | None, regions: list[Rect]
+    ) -> None:
+        """Show the picture as it will be rendered; a cut region forces fit."""
+        self.pixmap = pixmap
+        self.fallback = crop is not None and not all(
+            _contains(crop, region) for region in regions
+        )
+        self.crop = None if self.fallback else crop
+        self.regions = regions
         self.update()
 
     def paintEvent(self, event: QPaintEvent) -> None:
@@ -153,15 +344,37 @@ class Frame(QWidget):
 
         painter.fillRect(box(0, 0, WIDTH, HEIGHT), QColor("#000000"))
         width, high = self.source
-        fit = min(WIDTH / width, HEIGHT / high)
-        w, h = width * fit, high * fit
-        painter.fillRect(box((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h), "#36557a")
+        cx, cy, cw, ch = self.crop or (0.0, 0.0, 1.0, 1.0)
+        if self.crop is not None:
+            target = box(0, 0, WIDTH, HEIGHT)  # the render scales a crop to fill
+        else:
+            fit = min(WIDTH / width, HEIGHT / high)
+            w, h = width * fit, high * fit
+            target = box((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
+        if self.pixmap is not None:
+            pw, ph = self.pixmap.width(), self.pixmap.height()
+            painter.drawPixmap(
+                target, self.pixmap, QRectF(cx * pw, cy * ph, cw * pw, ch * ph)
+            )
+        else:
+            painter.fillRect(target, "#36557a")
         painter.setPen(QColor("#d7e5f5"))
-        painter.drawText(
-            box((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h),
-            Qt.AlignmentFlag.AlignCenter,
-            tr.FIT,
-        )
+        if self.pixmap is None or self.fallback:
+            painter.drawText(
+                target,
+                Qt.AlignmentFlag.AlignCenter,
+                tr.FALLBACK_PREVIEW if self.fallback else tr.FIT,
+            )
+        for x, y, rw, rh in self.regions:
+            painter.setPen(QPen(QColor("#ffd166"), 1.5))
+            painter.drawRect(
+                QRectF(
+                    target.left() + (x - cx) / cw * target.width(),
+                    target.top() + (y - cy) / ch * target.height(),
+                    rw / cw * target.width(),
+                    rh / ch * target.height(),
+                ).intersected(box(0, 0, WIDTH, HEIGHT))
+            )
         pen = QPen(QColor("#68e3c1"), 1.5, Qt.PenStyle.DashLine)
         painter.setPen(pen)
         painter.drawRect(box(LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP))
@@ -190,6 +403,7 @@ class Editor(QWidget):
         self.folder: Path | None = None
         self.candidate_id = ""
         self.state: editing.State | None = None
+        self.stale = False
         self.edits = 0
         self.opened = time.monotonic()
         layout = QVBoxLayout(self)
@@ -295,8 +509,7 @@ class Editor(QWidget):
         row = QHBoxLayout()
         row.addWidget(label(tr.TEMPLATE, "quiet"))
         self.template = QComboBox()
-        for key in ("reels", "sade"):
-            self.template.addItem(tr.CHOICES[key], key)
+        fill_templates(self.template)
         self.template.activated.connect(self.choose_template)
         row.addWidget(self.template)
         self.mode = label("", "quiet")
@@ -346,15 +559,43 @@ class Editor(QWidget):
         row.addWidget(label(tr.MODE, "quiet"))
         self.layout_box = QComboBox()
         self.layout_box.addItem(tr.FIT, "fit")
-        self.layout_box.addItem(tr.CROP_LATER, "crop")
-        model = self.layout_box.model()
-        if isinstance(model, QStandardItemModel):
-            model.item(1).setEnabled(False)
+        self.layout_box.addItem(tr.CROP, "crop")
+        self.layout_box.activated.connect(self.choose_layout)
         row.addWidget(self.layout_box, 1)
+        self.region_count = label("", "quiet")
+        row.addWidget(self.region_count)
         layout.addLayout(row)
+        views = QHBoxLayout()
+        left = QVBoxLayout()
+        left.addWidget(label(tr.SOURCE_FRAME, "quiet"))
+        self.source_view = SourceView()
+        self.source_view.changed.connect(self.preview_framing)
+        left.addWidget(self.source_view, 1)
+        views.addLayout(left, 3)
+        right = QVBoxLayout()
+        right.addWidget(label(tr.RESULT_FRAME, "quiet"))
         self.frame = Frame()
-        layout.addWidget(self.frame, 1)
+        right.addWidget(self.frame, 1)
+        views.addLayout(right, 2)
+        layout.addLayout(views, 1)
+        actions = QHBoxLayout()
+        self.draw_region = button(tr.DRAW_REGION, self.toggle_drawing)
+        self.draw_region.setCheckable(True)
+        self.undo_region = button(tr.UNDO_REGION, self.remove_region)
+        self.clear_regions = button(tr.CLEAR_REGIONS, self.remove_regions)
+        self.save_frame = button(tr.SAVE_FRAME, self.apply_framing, "primary")
+        for widget in (
+            self.draw_region,
+            self.undo_region,
+            self.clear_regions,
+            self.save_frame,
+        ):
+            actions.addWidget(widget)
+        layout.addLayout(actions)
+        self.frame_warnings = label("", "alert")
+        layout.addWidget(self.frame_warnings)
         layout.addWidget(label(tr.FRAMING_NOTE, "quiet"))
+        self.still: Path | None = None
         return page
 
     def open(self, folder: Path, candidate_id: str) -> bool:
@@ -395,8 +636,12 @@ class Editor(QWidget):
             )
         )
         self.revision.setText(tr.REVISION.format(project.revision))
-        self.badge.setText(tr.APPROVED if state.approved else tr.APPROVAL)
-        self.export.setEnabled(state.approved)
+        self.stale = state.approved and not proof_ok(self.folder, project.revision)
+        approved = state.approved and not self.stale
+        self.badge.setText(
+            tr.REPROOF if self.stale else (tr.APPROVED if approved else tr.APPROVAL)
+        )
+        self.export.setEnabled(approved)
         self.format.setText(media_format(edit.style_id))
         self.start_label.setText(tr.START_AT.format(precise(edit.range.start_ms)))
         self.end_label.setText(tr.END_AT.format(precise(edit.range.end_ms)))
@@ -411,7 +656,7 @@ class Editor(QWidget):
         transcript = state.transcript
         ends = {s.word_ids[-1] for s in transcript.sentences if s.word_ids}
         self.words.show_words(transcript.words, edit.range, ends)
-        self.template.setCurrentIndex(max(0, self.template.findData(edit.style_id)))
+        fill_templates(self.template, edit.style_id)
         self.mode.setText(tr.MANUAL if state.manual else tr.AUTOMATIC)
         row = self.table.currentRow()
         self.table.blockSignals(True)
@@ -439,13 +684,84 @@ class Editor(QWidget):
             self.table.setCurrentCell(min(max(row, 0), len(state.cues) - 1), 1)
             self.pick_cue(self.table.currentRow())
         self.reset.setEnabled(state.manual)
-        source = project.source
-        self.frame.show_source(
-            source.width,
-            source.height,
-            source.rotation_deg,
-            load_style(edit.style_id).anchor_y,
+        self.refresh_framing()
+
+    def refresh_framing(self) -> None:
+        """Load the saved framing and a source still into the Kadraj tab."""
+        state = self.state
+        edit, framing = state.edit, state.framing
+        self.frame.show_source(*framing.source_size, framing.anchor_y)
+        middle = (edit.range.start_ms + edit.range.end_ms) // 2
+        try:
+            still = source_still(self.folder, state.project, middle)
+        except _ERRORS:
+            still = None
+        if still != self.still:
+            self.still = still
+            pixmap = QPixmap(str(still)) if still else None
+            self.source_view.pixmap = pixmap if pixmap and not pixmap.isNull() else None
+        view = self.source_view
+        view.source = framing.source_size
+        view.band = framing.lower_third
+        view.crop = (
+            tuple(edit.crop_rect.model_dump().values()) if edit.crop_rect else None
         )
+        view.regions = [tuple(r.model_dump().values()) for r in edit.protected_regions]
+        self.layout_box.setCurrentIndex(max(0, self.layout_box.findData(edit.layout)))
+        messages = [w for w in state.framing.warnings()]
+        if view.pixmap is None:
+            messages.append(tr.NO_STILL)
+        self.frame_warnings.setText("\n".join(f"⚠  {m}" for m in messages))
+        self.preview_framing()
+
+    def preview_framing(self) -> None:
+        """Redraw both views with the unsaved crop and regions."""
+        view = self.source_view
+        if view.crop is not None:
+            # Show and send the even-pixel crop the render will really cut.
+            x, y, w, h = view.crop
+            w, h = min(w, 1.0), min(h, 1.0)
+            shown = NormalizedRect(x=min(x, 1 - w), y=min(y, 1 - h), width=w, height=h)
+            view.crop = snap_crop(shown, *view.source)
+        crop = view.crop if self.layout_box.currentData() == "crop" else None
+        self.frame.show_framing(view.pixmap, crop, list(view.regions))
+        self.region_count.setText(tr.REGIONS.format(len(view.regions)))
+        view.update()
+
+    def toggle_drawing(self) -> None:
+        self.source_view.drawing = self.draw_region.isChecked()
+
+    def remove_region(self) -> None:
+        if self.source_view.regions:
+            self.source_view.regions.pop()
+            self.preview_framing()
+
+    def remove_regions(self) -> None:
+        self.source_view.regions.clear()
+        self.preview_framing()
+
+    def framing_args(self, layout: str) -> list[str]:
+        """Describe the shown framing as `klipper edit` options."""
+        args = ["--frame", layout]
+        if layout == "crop" and self.source_view.crop is not None:
+            args += ["--crop", rect_text(self.source_view.crop)]
+        regions = self.source_view.regions
+        if regions:
+            for region in regions:
+                args += ["--protect", rect_text(region)]
+        else:
+            args.append("--clear-protect")
+        return args
+
+    def choose_layout(self) -> None:
+        key = self.layout_box.currentData()
+        if self.state and key != self.state.edit.layout:
+            self.edit(*self.framing_args(key))
+
+    def apply_framing(self) -> None:
+        """Save the crop and protected regions as one revision."""
+        if self.state:
+            self.edit(*self.framing_args(self.layout_box.currentData()))
 
     def edit(self, *args: str, preview: bool = True) -> None:
         """Run one `klipper edit` correction, then an optional quick proof."""
@@ -551,9 +867,7 @@ class Editor(QWidget):
         layout.addWidget(label(tr.TEMPLATE, "quiet"))
         template = QComboBox()
         template.setObjectName("template")
-        for key in ("reels", "sade"):
-            template.addItem(tr.CHOICES[key], key)
-        template.setCurrentIndex(max(0, template.findData(self.state.edit.style_id)))
+        fill_templates(template, self.state.edit.style_id)
         layout.addWidget(template)
         layout.addWidget(label(tr.TEMPLATE_NOTE, "quiet"))
         layout.addWidget(label(tr.FIELDS["output_dir"], "quiet"))
@@ -605,7 +919,7 @@ class Editor(QWidget):
                 self.message.emit(tr.TEMPLATE_CHANGED)
                 self.edit("--style", key)
                 return
-            if not self.state.approved:
+            if not self.state.approved or self.stale:
                 error.setText(tr.EXPORT_NEEDS_APPROVAL)
                 return
             dialog.accept()

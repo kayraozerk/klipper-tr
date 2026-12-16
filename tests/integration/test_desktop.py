@@ -117,6 +117,13 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
             "--reset-captions",
             "--style",
             "sade",
+            "--frame",
+            "crop",
+            "--crop",
+            "0.3,0,0.3164,1",
+            "--protect",
+            "0.1,0.1,0.2,0.2",
+            "--clear-protect",
             "--add-term",
             "Ad Soyad",
             "--json-progress",
@@ -180,6 +187,26 @@ def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
             field.setText(value)
     assert form.arguments() == example
     assert parser.parse_args(form.arguments()) == parser.parse_args(example)
+
+
+def test_repeated_option(qtbot: QtBot) -> None:
+    """Several protected regions in one field become one flag each."""
+    parser = build_parser()
+    form = Form("edit", registry(parser)["edit"])
+    qtbot.addWidget(form)
+    form.fields["project"].setText("p")
+    form.fields["protect"].setText("0.1,0.1,0.2,0.2 0.5,0.5,0.1,0.1")
+    argv = form.arguments()
+    assert argv[-4:] == [
+        "--protect",
+        "0.1,0.1,0.2,0.2",
+        "--protect",
+        "0.5,0.5,0.1,0.1",
+    ]
+    assert len(parser.parse_args(argv).protect) == 2
+    form.fields["protect"].setText("0.1,0.1,0.2")
+    with pytest.raises(ValueError):
+        form.arguments()
 
 
 def test_future_command(qtbot: QtBot) -> None:
@@ -598,3 +625,128 @@ def test_editor_corrections_and_export(
     review.approve.click()
     wait_job(qtbot, window)
     assert store.open_project(folder).edit.approved_revision == review.project.revision
+
+
+def test_editor_framing(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None, tmp_path: Path
+) -> None:
+    """The Kadraj tab crops, protects regions and falls back to fit without ASR."""
+    from shutil import copyfile
+
+    source = tmp_path / "s.mp4"
+    copyfile(recording, source)
+    window.choose(source)
+    window.home.use.click()
+    window.home.step.click()
+    wait_job(qtbot, window)
+    for action in ("transcribe", "suggest"):
+        window.action(action)
+        wait_job(qtbot, window)
+    review, editor = window.review, window.editor
+    folder = review.folder
+    calls = Path("asr-calls").read_text()
+    transcript = (folder / "transcript.json").read_bytes()
+    review.edit.click()
+    wait_job(qtbot, window)
+    editor.quick_auto.setChecked(False)
+    editor.tabs.setCurrentIndex(2)
+    assert "v0.4" not in tr.FRAMING_NOTE + tr.CROP
+    view = editor.source_view
+    assert view.pixmap is not None  # a real frame of the source
+    assert editor.state.edit.layout == "fit" and view.crop is None
+
+    editor.approve.click()
+    wait_job(qtbot, window)
+    revision = editor.state.project.revision
+    assert editor.state.approved
+
+    # An approval whose proof no longer matches the render recipe is not shown
+    # as approved (e.g. a proof made before the loudness change).
+    manifest = folder / "cache" / "proofs" / "full.json"
+    saved = manifest.read_bytes()
+    data = json.loads(saved)
+    manifest.write_text(json.dumps({**data, "render_key": "0" * 64}))
+    editor.reload()
+    assert editor.badge.text() == tr.REPROOF and not editor.export.isEnabled()
+    manifest.write_bytes(saved)
+    editor.reload()
+    assert editor.badge.text() == tr.APPROVED
+
+    editor.layout_box.setCurrentIndex(editor.layout_box.findData("crop"))
+    editor.choose_layout()
+    wait_job(qtbot, window)
+    edit = editor.state.edit
+    assert edit.layout == "crop" and edit.crop_rect is not None
+    assert editor.state.project.revision == revision + 1
+    assert not editor.state.approved and editor.badge.text() == tr.APPROVAL
+    assert view.crop is not None
+
+    # Drag the crop to the left edge and draw a logo outside it.
+    before = view.crop
+    centre = view.box(before).center()
+    qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=centre.toPoint())
+    qtbot.mouseRelease(view, Qt.MouseButton.LeftButton, pos=view.at(0.0, 0.5).toPoint())
+    assert view.crop[0] < before[0]
+    editor.draw_region.click()
+    assert view.drawing
+    qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=view.at(0.75, 0.05).toPoint())
+    qtbot.mouseRelease(
+        view, Qt.MouseButton.LeftButton, pos=view.at(0.95, 0.3).toPoint()
+    )
+    assert len(view.regions) == 1 and editor.frame.fallback
+    editor.save_frame.click()
+    wait_job(qtbot, window)
+    state = editor.state
+    assert len(state.edit.protected_regions) == 1
+    assert state.edit.crop_rect.x < before[0]
+    assert state.framing.fallback and state.framing.layout == "fit"
+    assert "fit" in editor.frame_warnings.text()
+
+    editor.clear_regions.click()
+    editor.save_frame.click()
+    wait_job(qtbot, window)
+    assert editor.state.edit.protected_regions == []
+    assert editor.state.framing.layout == "crop"
+    assert not editor.state.framing.fallback
+
+    editor.layout_box.setCurrentIndex(editor.layout_box.findData("fit"))
+    editor.choose_layout()
+    wait_job(qtbot, window)
+    assert editor.state.edit.layout == "fit" and editor.state.edit.crop_rect is None
+    assert Path("asr-calls").read_text() == calls
+    assert (folder / "transcript.json").read_bytes() == transcript
+
+
+@pytest.mark.parametrize("steps", [6, 40])
+def test_wheel_crop_is_always_savable(qtbot: QtBot, steps: int) -> None:
+    """Shrinking with the wheel keeps the render's even-pixel 9:16 rectangle."""
+    from klipper.application import framing
+    from klipper.desktop.editor import SourceView, rect_text, snap_crop
+    from klipper.domain import NormalizedRect
+
+    view = SourceView()
+    qtbot.addWidget(view)
+    view.source = (160, 90)
+    view.crop = snap_crop(framing.default_crop(160, 90), 160, 90)
+    for _ in range(steps):
+        view.resize_crop(1 / 1.05)
+    x, y, w, h = (float(v) for v in rect_text(view.crop).split(","))
+    sent = NormalizedRect(x=x, y=y, width=w, height=h)
+    framing.check_crop(sent, 160, 90)
+    assert framing.snap(sent, 160, 90)[2] >= 50  # the minimum on a 90 px frame
+
+
+def test_preview_uses_display_size(qtbot: QtBot) -> None:
+    """A 720x576 SAR 2:1 crop fills the 9:16 preview like the render."""
+    from klipper.application import framing
+    from klipper.desktop.editor import Frame, snap_crop
+
+    frame = Frame()
+    qtbot.addWidget(frame)
+    frame.resize(180, 320)
+    frame.show_source(1440, 576, 1382)
+    crop = snap_crop(framing.default_crop(1440, 576), 1440, 576)
+    frame.show_framing(None, crop, [])
+    image = frame.grab().toImage()
+    for point in ((3, 3), (176, 3), (3, 300), (176, 300)):
+        assert image.pixelColor(*point).name() == "#36557a"

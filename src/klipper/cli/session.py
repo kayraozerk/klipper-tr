@@ -14,8 +14,16 @@ from time import perf_counter
 
 from klipper import application, asr, store
 from klipper.application import session
+from klipper.application.layout import project_folder
 from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper
-from klipper.domain import Candidate, Permission, Project, Range, Transcript
+from klipper.domain import (
+    Candidate,
+    NormalizedRect,
+    Permission,
+    Project,
+    Range,
+    Transcript,
+)
 from klipper.media import MediaError, MediaInfo, probe
 
 COMMANDS = {"init", "suggest", "review", "edit", "measure", "auto", "bench"}
@@ -65,6 +73,38 @@ def _section(value: str) -> Range:
         return Range(start_ms=_clock(start), end_ms=_clock(end))
     except ValueError as exc:
         raise argparse.ArgumentTypeError("section end must be after its start") from exc
+
+
+def project(value: str) -> Path:
+    """Parse a project path; an output folder resolves to its `.klipper/`."""
+    return project_folder(Path(value))
+
+
+def _style(value: str) -> str:
+    """Accept a template name or a YAML path, stored as an absolute path."""
+    from klipper.captions.style import available_styles, style_path
+
+    if value in available_styles():
+        return value
+    try:
+        return str(style_path(value))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _rect(value: str) -> NormalizedRect:
+    parts = value.replace(";", ",").split(",")
+    try:
+        x, y, width, height = (float(part) for part in parts)
+        return NormalizedRect(x=x, y=y, width=width, height=height)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "expected X,Y,W,H as fractions of the frame (0–1), e.g. 0.3,0,0.3164,1"
+        ) from exc
+
+
+def _rect_text(rect: NormalizedRect) -> str:
+    return f"{rect.x:.4f},{rect.y:.4f},{rect.width:.4f},{rect.height:.4f}"
 
 
 def _time(milliseconds: int) -> str:
@@ -119,12 +159,12 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
     suggest = subcommands.add_parser(
         "suggest", help="Rank candidates from a saved transcript"
     )
-    suggest.add_argument("project", type=Path, help="Project folder")
+    suggest.add_argument("project", type=project, help="Project or output folder")
 
     review = subcommands.add_parser(
         "review", help="Preview a candidate or resume the last review"
     )
-    review.add_argument("project", type=Path, help="Project folder")
+    review.add_argument("project", type=project, help="Project or output folder")
     review.add_argument("candidate", nargs="?", help="Candidate ID or row number")
     review.add_argument(
         "--include-question",
@@ -144,7 +184,11 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Save the selection without encoding a context video",
     )
     review.add_argument(
-        "--style", choices=("reels", "sade"), help="Caption preset for this edit"
+        "--style",
+        type=_style,
+        metavar="TEMPLATE",
+        help="Caption template: a name (bundled: reels, sade; or a YAML in the "
+        "user's sablonlar folder) or a path to a .yaml file",
     )
     review.add_argument(
         "--expect-revision",
@@ -157,7 +201,7 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         "edit",
         help="Show or correct a candidate's range, captions and caption preset",
     )
-    edit.add_argument("project", type=Path, help="Project folder")
+    edit.add_argument("project", type=project, help="Project or output folder")
     edit.add_argument(
         "candidate", nargs="?", help="Candidate ID or row number (default: current)"
     )
@@ -218,7 +262,11 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Discard caption corrections and use automatic captions",
     )
     edit.add_argument(
-        "--style", choices=("reels", "sade"), help="Caption preset for this edit"
+        "--style",
+        type=_style,
+        metavar="TEMPLATE",
+        help="Caption template: a name (bundled: reels, sade; or a YAML in the "
+        "user's sablonlar folder) or a path to a .yaml file",
     )
     edit.add_argument(
         "--expect-revision",
@@ -227,13 +275,37 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Fail unless the project is still at revision N",
     )
     edit.add_argument(
+        "--frame",
+        choices=("fit", "crop"),
+        help="Framing: fit the whole picture or use a fixed 9:16 crop",
+    )
+    edit.add_argument(
+        "--crop",
+        type=_rect,
+        metavar="X,Y,W,H",
+        help="9:16 crop rectangle as fractions of the source frame (implies --frame crop)",
+    )
+    edit.add_argument(
+        "--protect",
+        type=_rect,
+        action="append",
+        metavar="X,Y,W,H",
+        help="Protected region (logo, guest) as fractions of the source frame; "
+        "repeat for more. Replaces the saved regions",
+    )
+    edit.add_argument(
+        "--clear-protect",
+        action="store_true",
+        help="Remove every protected region",
+    )
+    edit.add_argument(
         "--add-term",
         metavar="TERM",
         help="Add a spelling to the recognition vocabulary for future transcripts",
     )
 
     measure = subcommands.add_parser("measure", help="Record a pilot measurement")
-    measure.add_argument("project", type=Path, help="Project folder")
+    measure.add_argument("project", type=project, help="Project or output folder")
     measure.add_argument(
         "--used", choices=("yes", "no"), required=True, help="Was a clip actually used?"
     )
@@ -574,6 +646,13 @@ def _edit(folder: Path, args: argparse.Namespace) -> int:
         split_at=args.split_at,
         merge=args.merge,
         reset_captions=args.reset_captions,
+        layout=args.frame,
+        crop_rect=args.crop,
+        protected_regions=(
+            tuple(args.protect)
+            if args.protect
+            else (() if args.clear_protect else None)
+        ),
     )
     if changes == editing.Changes(snap=args.snap) and args.cue is None:
         state = editing.state(folder, args.candidate)
@@ -593,10 +672,28 @@ def _edit(folder: Path, args: argparse.Namespace) -> int:
         f"Revizyon: {state.project.revision} | "
         f"{'Onaylandı' if state.approved else 'Onay gerekli'}"
     )
+    framing = state.framing
+    frame = (
+        "Sabit kırpma " + _rect_text(edit.crop_rect)
+        if edit.crop_rect
+        else "Sığdır (fit)"
+    )
+    if framing.fallback:
+        frame += " → fit"
+    frame_line = f"Kadraj: {frame} | Korunan bölge: {len(edit.protected_regions)}"
     if args.json_progress:
         _report(
             True,
             summary,
+            frame=dict(
+                requested=framing.requested,
+                layout=framing.layout,
+                crop_rect=edit.crop_rect.model_dump() if edit.crop_rect else None,
+                protected_regions=[r.model_dump() for r in edit.protected_regions],
+                fallback=framing.fallback,
+                lower_third=framing.lower_third,
+                caption_y=framing.anchor_y,
+            ),
             candidate=state.candidate.id,
             revision=state.project.revision,
             changed=state.changed,
@@ -617,6 +714,7 @@ def _edit(folder: Path, args: argparse.Namespace) -> int:
         )
         return 0
     print(summary)
+    print(frame_line)
     for warning in state.warnings():
         print(f"⚠ {warning}")
     _table(
@@ -684,7 +782,7 @@ def _run(args: argparse.Namespace) -> int:
         return _auto(args)
     if args.command == "bench":
         return _bench(args)
-    folder = args.project.expanduser().absolute()
+    folder = project_folder(args.project)
     if args.command == "suggest":
         result = session.suggest(folder)
         if result is None:

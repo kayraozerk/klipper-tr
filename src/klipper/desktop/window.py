@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from klipper.application.layout import PROJECT_FOLDER
+from klipper.application.layout import project_folder
 from klipper.cli import build_parser
 
 from . import strings as tr
@@ -192,9 +192,7 @@ class Window(QMainWindow):
         self, folder: Path, reasons: list[str] | None = None, *, show: bool = True
     ) -> bool:
         """Restore a project independent of its original output layout."""
-        folder = folder.expanduser().absolute()
-        if (folder / PROJECT_FOLDER / "project.json").is_file():
-            folder /= PROJECT_FOLDER
+        folder = project_folder(folder)
         try:
             project = read_project(folder)
         except (ValueError, OSError) as exc:
