@@ -244,6 +244,8 @@ def review(
     include_question: bool | None = None,
     context_ms: int | None = None,
     position_ms: int | None = None,
+    select_only: bool = False,
+    style: str | None = None,
 ) -> Review:
     """Render a context clip and persist its selected source position."""
     before = store.open_project(folder)
@@ -283,7 +285,19 @@ def review(
     elif not context.start_ms <= position_ms < context.end_ms:
         raise ValueError("Resume position must be inside the context preview.")
 
+    project = _with_edit(before, candidate, interval)
+    project.ui_state = UIState(
+        candidate_id=candidate.id,
+        position_ms=position_ms,
+        include_question=include_question,
+        context_ms=context_ms,
+    )
+    if style and project.edit and style != project.edit.style_id:
+        project.edit = project.edit.model_copy(update={"style_id": style})
     video = folder / source.path
+    if select_only:
+        store.save_project(folder, project, expected=before)
+        return Review(video, candidate, interval, context, position_ms)
     info = probe(video)
     if source.audio_index is None:
         raise MediaError("The project has no selected audio stream.")
@@ -299,13 +313,6 @@ def review(
         audio_index=info.audio_stream_indices.index(source.audio_index),
         size=(540, 960),
         preset="ultrafast",
-    )
-    project = _with_edit(before, candidate, interval)
-    project.ui_state = UIState(
-        candidate_id=candidate.id,
-        position_ms=position_ms,
-        include_question=include_question,
-        context_ms=context_ms,
     )
     try:
         store.save_project(folder, project, expected=before)
@@ -323,6 +330,7 @@ def measure(
     active_min: float,
     total_min: float | None,
     method: str,
+    reference: str | None = None,
 ) -> Path:
     """Append one pilot measurement, including projects with zero proposals."""
     path = folder / "olcum.csv"
@@ -353,6 +361,8 @@ def measure(
                 if project.ui_state
                 else (project.edit.candidate_id if project.edit else "")
             )
+            if reference is not None:
+                candidate_id = _candidate(project, reference).id
             writer.writerow(
                 (
                     datetime.now(UTC).isoformat(),

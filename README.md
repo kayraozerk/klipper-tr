@@ -11,7 +11,7 @@
 Klipper aims to turn long Turkish broadcasts into captioned vertical clips on your own computer.
 
 **v0.3.0** — `klipper auto` turns a Turkish recording into captioned vertical clips with one command
-on Apple Silicon, fully offline after a one-time model download. There is no GUI yet. Watch every
+on Apple Silicon, fully offline after a one-time model download. Watch every
 clip before sharing it, because `auto` approves clips automatically.
 
 ## Quick start
@@ -39,6 +39,9 @@ new one in `<video name> (2)/`. The root can be set with `--out` or
 
 A step-by-step guide in Turkish is in [docs/kullanim.md](docs/kullanim.md).
 
+For the desktop app, run `uv sync --group gui` and then `uv run klipper gui` after downloading the model.
+The desktop quick workflow saves clips in `çıktılar/<recording>/`.
+
 ## Why Klipper?
 
 The goal is a free, offline workflow for Turkish speech. You can add names for
@@ -53,7 +56,7 @@ Klipper does not publish clips. Use recordings you own or have permission to edi
 | v0.2.0 | Offline Turkish transcription, proof, approve and export (fit layout) | Released |
 | v0.3.0 | Clip suggestions in the CLI, `klipper auto`, pilot measurements | Released |
 | v0.4 | Framing modes and templates | Next |
-| v0.5 | Desktop review (GUI) | Planned |
+| v0.5 | Desktop review (GUI) | Unreleased |
 
 ## Install from source
 

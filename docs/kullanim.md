@@ -40,6 +40,47 @@ uv run klipper doctor
 
 Tablodaki her satır `OK` olmalıdır. Bir satır `OK` değilse "Solution" sütunundaki yönergeye bakın veya 9. bölüme geçin.
 
+## Masaüstü uygulaması
+
+İlk kurulumda yukarıdaki model indirme adımını tamamlayın. Ardından proje klasöründe şu iki komutu çalıştırın.
+
+```sh
+uv sync --group gui
+uv run klipper gui
+```
+
+Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te `gui` grubu konuşma tanıma bağımlılıklarını da kurar. Model dosyaları ayrıca indirilir. Pencere açıldıktan sonra bütün işlemler arayüzden yapılabilir.
+
+### Tek tıkla klip çıkarma
+
+1. Alt satırda model, çevrimdışı çalışma, FFmpeg/libass ve yazı tipi durumuna bakın. Bir eksik varsa **Araçlar** panelinden **doctor** komutunu çalıştırın. Model ve yazı tipi ayrıntıları için JSON seçeneğini işaretleyin.
+2. Kaydı pencereye sürükleyin veya **Dosya Aç** ile seçin. Kullanım iznini ve demo/README iznini ayrı ayrı belirtin. Yalnızca izniniz olan kayıtları işleyin.
+3. **Otomatik klip çıkar** düğmesine basın. İlerlemeyi ve işlem günlüğünü pencerenin altından takip edin. **İptal** sonrasında **Yeniden başlat** aynı işi tekrar çalıştırır. Tamamlanan döküm parçaları yeniden kullanılabilir.
+4. **Çıktılar** ekranında her klibi seçip oynatın. Otomatik akış klipleri kendi onaylar. Paylaşmadan önce özellikle özel adları, sayıları ve olumsuz ifadeleri kontrol edin. **Klasörde göster** ile videoyu, SRT altyazısını ve JSON makbuzunu Finder'da bulun. Ana ekrandan başlatılan işlemler için hedef, Klipper'ı açtığınız klasördeki `çıktılar/<video adı>/` dizinidir.
+5. Aday çıkmazsa **Adaylar** ekranında eleme nedenlerini okuyun. Önceki bir çalışmaya **Son projeler** listesinden veya **Proje klasörünü aç** düğmesinden dönebilirsiniz. Klasörde `project.json` bulunmalıdır.
+
+### Adım adım inceleme
+
+1. Dosyayı açın. İsterseniz iki tutamacı sürükleyerek konuk bölümünü seçin veya `10:00-25:00` gibi bir aralık yazın. Bu seçim yalnızca **Projeyi aç / adım adım** akışında geçerlidir.
+2. **Projeyi aç / adım adım**, **Döküm oluştur** ve **Adayları bul** düğmelerini sırayla kullanın. Her işlemin tamamlanmasını bekleyin.
+3. Listeden veya zaman çizelgesinden bir aday seçin. Sağda puan bileşenlerini ve uyarıyı tetikleyen ifadeleri inceleyin. **10 sn öncesi** ve **10 sn sonrası** kaydın sınırlarına kadar oynatır. Adaya dönmek için satırına yeniden tıklayın.
+4. **Soruyu dahil et** seçimi süreyi yeniden denetler. Soru eklendiğinde 30–60 saniye sınırı aşılırsa önceki aralık korunur. **Reddet** bu bilgisayardaki inceleme listesinde adayı işaretler. **Geri al** ile yeniden değerlendirebilirsiniz. Bu işaret otomatik seçimi değiştirmez.
+5. Altyazı şablonunu seçin. **Prova** ile hızlı önizlemeyi oynatın. **Onayla** tam çözünürlükte prova oluşturur ve doğrulanan sürümü onaylar. **Dışa aktar** onaylı dosyayı altyazı ve makbuzuyla kaydeder.
+6. **Ölçüm** penceresinde klibin kullanılıp kullanılmadığını, düzeltme sayısını ve aktif çalışma süresini girin. **Ölçümü kaydet** proje klasöründeki `olcum.csv` dosyasına bir satır ekler.
+
+### Araçlar ve kısayollar
+
+**Araçlar** panelindeki listeden komutu seçin, yıldızlı alanları doldurun ve **Çalıştır** düğmesine basın. **Komut yardımı** özgün CLI yardımını günlükte gösterir. Örneğin **auto** formunda çıktı klasörünü, modeli ve klip sayısını seçebilirsiniz. Burada boş alanlar komutun kendi varsayılanlarını kullanır. Aynı kayıt için mevcut projeye devam edilirken ilk izinler korunur. İzinler değiştiyse **yeni proje** seçeneğini (`--fresh`) kullanın.
+
+| Kısayol | İşlem |
+| --- | --- |
+| ⌘O | Dosya aç |
+| Boşluk | Oynat veya duraklat |
+| J / K / L | 5 saniye geri git / duraklat / 5 saniye ileri git |
+| 1 / 2 / 3 | İlgili adaya git |
+| R | Adayı reddet veya reddi geri al |
+| ⌘E | Onaylı klibi dışa aktar |
+
 ## 5. Klip üretin
 
 ```sh

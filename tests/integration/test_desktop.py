@@ -1,0 +1,400 @@
+"""Exercise the real desktop forms, process boundary and synthetic clip pipeline."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+pytest.importorskip("PySide6")
+pytest.importorskip("pytestqt")
+
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton
+from pytestqt.qtbot import QtBot
+
+from klipper import store
+from klipper.cli import build_parser
+from klipper.desktop import strings as tr
+from klipper.desktop.forms import Form, Tools, registry
+from klipper.desktop.jobs import Job
+from klipper.desktop.window import Window
+from klipper.domain import CandidateFlag, Range
+
+
+def test_forms_cover_every_option(qtbot: QtBot) -> None:
+    """Every parser action has a widget, including both boolean polarities."""
+    parser = build_parser()
+    commands = next(
+        a for a in parser._actions if isinstance(a, argparse._SubParsersAction)
+    )
+    tools = Tools()
+    qtbot.addWidget(tools)
+    assert set(commands.choices) == set(tools.forms)
+    for name, sub in commands.choices.items():
+        form = tools.forms[name]
+        for action in sub._actions:
+            if isinstance(action, argparse._HelpAction):
+                continue
+            assert action.dest in form.fields
+            assert form.fields[action.dest].objectName() == action.dest
+            assert action.option_strings == next(
+                a.option_strings for a in form.actions if a.dest == action.dest
+            )
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        ["gui"],
+        ["doctor", "--json-progress"],
+        [
+            "cut",
+            "a b.mp4",
+            "--start",
+            "2.5",
+            "--end",
+            "8",
+            "--audio-track",
+            "1",
+            "--output",
+            "out.mp4",
+        ],
+        ["transcribe", "p", "--force", "--json-progress"],
+        ["proof", "p", "--quick"],
+        ["approve", "p", "--revision", "4"],
+        ["export", "p", "--output-dir", "a b"],
+        [
+            "init",
+            "s",
+            "--section",
+            "1:00-2:10",
+            "--use-permission",
+            "--no-demo-permission",
+        ],
+        ["suggest", "p", "--json-progress"],
+        [
+            "review",
+            "p",
+            "2",
+            "--no-include-question",
+            "--context",
+            "9",
+            "--at",
+            "4",
+            "--select-only",
+            "--style",
+            "sade",
+        ],
+        ["review", "p"],
+        [
+            "measure",
+            "p",
+            "--used",
+            "no",
+            "--edits",
+            "0",
+            "--active-min",
+            "1.5",
+            "--total-min",
+            "2",
+            "--method",
+            "manual",
+            "--candidate",
+            "c1",
+        ],
+        [
+            "auto",
+            "s",
+            "--out",
+            "o",
+            "--fresh",
+            "--max",
+            "2",
+            "--no-use-permission",
+            "--demo-permission",
+            "--json-progress",
+            "--model",
+            "local",
+        ],
+        ["bench", "s", "--model", "small"],
+    ],
+)
+def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
+    parser = build_parser()
+    name, *tokens = example
+    form = Form(name, registry(parser)[name])
+    qtbot.addWidget(form)
+    for action in form.actions:
+        field = form.fields[action.dest]
+        if action.option_strings:
+            flag = next((opt for opt in action.option_strings if opt in tokens), None)
+            if not flag:
+                continue
+            if isinstance(field, QCheckBox):
+                field.setChecked(not flag.startswith("--no-"))
+                continue
+            value = tokens[tokens.index(flag) + 1]
+        else:
+            if not tokens:
+                continue
+            value = tokens.pop(0)
+        if isinstance(field, QComboBox):
+            field.setCurrentIndex(field.findData(value))
+        else:
+            field.setText(value)
+    assert form.arguments() == example
+    assert parser.parse_args(form.arguments()) == parser.parse_args(example)
+
+
+def test_future_command(qtbot: QtBot) -> None:
+    parser = argparse.ArgumentParser()
+    future = parser.add_subparsers().add_parser("future")
+    future.add_argument("--allow-language-mismatch", action="store_true")
+    future.add_argument("--scale", type=float)
+    future.add_argument("--color", choices=("red", "blue"))
+    form = Form("future", registry(parser)["future"])
+    qtbot.addWidget(form)
+    form.fields["allow_language_mismatch"].setChecked(True)
+    form.fields["scale"].setText("1.5")
+    form.fields["color"].setCurrentText("blue")
+    assert form.arguments() == [
+        "future",
+        "--allow-language-mismatch",
+        "--scale",
+        "1.5",
+        "--color",
+        "blue",
+    ]
+
+
+def test_cancel_restart(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The helper waits on the first attempt and exits normally on retry."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "klipper.py").write_text("""
+import time
+from pathlib import Path
+marker = Path('ready')
+if not marker.exists():
+    marker.touch()
+    print('{"completed":1,"total":2}',flush=True)
+    time.sleep(30)
+else:
+    print('done',end='')
+""")
+    job = Job()
+    lines = []
+    job.line.connect(lines.append)
+    with qtbot.waitSignal(job.event, timeout=5000) as event:
+        job.start(["auto", "s"])
+    assert event.args == [{"completed": 1, "total": 2}]
+    ticks = []
+    QTimer.singleShot(30, lambda: ticks.append(job.running))
+    qtbot.waitUntil(lambda: bool(ticks))
+    assert ticks == [True]
+    with qtbot.waitSignal(job.finished, timeout=5000) as stopped:
+        job.cancel()
+    assert stopped.args == [130]
+    with qtbot.waitSignal(job.finished, timeout=5000) as restarted:
+        job.restart()
+    assert restarted.args == [0] and lines[-1] == "done"
+
+
+@pytest.fixture
+def window(qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Window:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("KLIPPER_OUTPUT_DIR", str(tmp_path / "çıktılar"))
+    monkeypatch.setenv("KLIPPER_HOME", str(tmp_path / "settings"))
+    widget = Window(
+        settings=QSettings(str(tmp_path / "ui.ini"), QSettings.Format.IniFormat),
+        check=False,
+    )
+    qtbot.addWidget(widget)
+    widget.show()
+    return widget
+
+
+@pytest.fixture
+def local_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Inject ASR only into child interpreters, never into shipping code."""
+    (tmp_path / "sitecustomize.py").write_text("""
+from klipper import asr
+from klipper.cli import session
+from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
+from klipper.domain import Range
+from pathlib import Path
+
+class Adapter:
+    adapter_version = engine_version = 'test'
+    def __init__(self, model_id=DEFAULT_MODEL):
+        self.model = Model(model_id,'local',{})
+    def detect_language(self, wav):
+        return 'tr', 0.95
+    def recognize(self, wav, *, language, initial_prompt):
+        if Path('empty').exists():
+            return []
+        return [Token(text=text, range=Range(start_ms=start,end_ms=start+500))
+                for text,start in [('Nasıl',5000),('başladınız?',11000),('Atölyeyi',14000),
+                ('açtık',18000),('ve',27000),('çalıştık.',45400)]]
+
+session.MLXWhisper = asr.MLXWhisper = Adapter
+""")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+
+
+def wait_job(qtbot: QtBot, window: Window) -> None:
+    qtbot.waitUntil(lambda: not window.job.running, timeout=60000)
+    assert window.state.text() == tr.DONE, window.log.toPlainText()
+
+
+def test_auto_and_navigation(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None
+) -> None:
+    """Run real auto, including render, then preview a source-relative range."""
+    window.choose(recording)
+    window.home.use.click()
+    window.home.auto.click()
+    wait_job(qtbot, window)
+    assert window.pages.currentWidget() is window.results
+    (clip,) = window.results.paths
+    assert clip.is_file() and clip.parent.samefile(
+        Path.cwd() / "çıktılar" / recording.stem
+    )
+    assert json.loads(clip.with_suffix(".json").read_bytes())["permission"]["use"]
+    assert window.results.player.media is None or Path(
+        window.results.player.media.source().toLocalFile()
+    ).samefile(clip)
+    window.nav[window.review].click()
+    review = window.review
+    assert review.items.count() == 1
+    assert review.timeline.intervals == [review.candidate.range]
+    review.reject.click()
+    assert not review.approve.isEnabled()
+    review.reject.click()
+    assert review.approve.isEnabled()
+    window.nav[window.home].click()
+    assert review.folder.parent.name in window.home.list.item(0).text()
+    assert window.home.list.count() == 1
+    window.home.list.itemActivated.emit(window.home.list.item(0))
+    assert window.pages.currentWidget() is review
+    # A second row can be measured without changing the first row's saved edit.
+    project = store.open_project(review.folder)
+    project.candidates.append(
+        review.candidate.model_copy(
+            update={
+                "id": "answer",
+                "origin": "manuel",
+                "range": Range(start_ms=14000, end_ms=45900),
+                "flags": [CandidateFlag(kind="olumsuzluk", match="değil")],
+            }
+        )
+    )
+    store.save_project(review.folder, project)
+    window.open_project(review.folder)
+    qtbot.keyClick(window, Qt.Key.Key_2)
+    assert review.candidate.id == "answer" and review.player.start == 14000
+    assert "değil" in review.details.toPlainText()
+    review.before.click()
+    assert (review.player.start, review.player.end) == (4000, 14000)
+    review.player.pause()
+    saved = (review.folder / "project.json").read_bytes()
+
+    def fill_measurement() -> None:
+        form = window.findChild(Form, "measurement")
+        form.fields["edits"].setText("2")
+        form.fields["active_min"].setText("1.5")
+        form.parentWidget().findChild(QPushButton, "primary").click()
+
+    QTimer.singleShot(0, fill_measurement)
+    window.action("measure")
+    wait_job(qtbot, window)
+    assert review.candidate.id in (review.folder / "olcum.csv").read_text()
+    assert (review.folder / "project.json").read_bytes() == saved
+
+
+def test_step_context_and_approval(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None, tmp_path: Path
+) -> None:
+    pytest.importorskip("PySide6.QtMultimedia")
+    pytest.importorskip("PySide6.QtMultimediaWidgets")
+    from shutil import copyfile
+
+    source = tmp_path / "s.mp4"
+    copyfile(recording, source)
+    window.choose(source)
+    window.home.step.click()
+    wait_job(qtbot, window)
+    for action in ("transcribe", "suggest"):
+        window.action(action)
+        wait_job(qtbot, window)
+    review = window.review
+    player = review.player
+    assert review.candidate and player.start == 5000
+    review.after.click()
+    assert (player.start, player.end) == (45900, 55900)
+    qtbot.waitUntil(lambda: 45900 <= player.media.position() <= 47900, timeout=5000)
+    review.before.click()
+    assert (player.start, player.end) == (0, 5000)
+    qtbot.keyClick(window, Qt.Key.Key_1)
+    assert (player.start, player.end) == (5000, 45900)
+    review.question.click()
+    wait_job(qtbot, window)
+    assert review.project.ui_state.include_question
+    review.proof.click()
+    wait_job(qtbot, window)
+    assert "quick-" in player.media.source().fileName()
+    assert not review.export.isEnabled()
+    review.approve.click()
+    wait_job(qtbot, window)
+    assert review.export.isEnabled()
+    review.export.click()
+    wait_job(qtbot, window)
+    assert window.pages.currentWidget() is window.results
+    assert window.results.paths[0].is_file()
+
+
+def test_empty_auto(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None
+) -> None:
+    Path("empty").touch()
+    window.choose(recording)
+    window.home.auto.click()
+    wait_job(qtbot, window)
+    assert window.pages.currentWidget() is window.review
+    assert "Dökümde cümle yok" in window.review.empty.text()
+    assert not window.review.approve.isEnabled()
+
+
+def test_tools_error_and_retry(
+    qtbot: QtBot, window: Window, recording: Path, tmp_path: Path
+) -> None:
+    """Check a typed section, help options and Turkish CLI failure reporting."""
+    from shutil import copyfile
+
+    source = tmp_path / "source.mp4"
+    copyfile(recording, source)
+    window.choose(source)
+    bar = window.home.bar
+    if bar.media:
+        qtbot.waitUntil(lambda: bar.duration > 0)
+        qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar.rect().center())
+        assert "-" in window.home.section.text()
+    window.home.section.setText("0:10-1:00")
+    window.home.step.click()
+    wait_job(qtbot, window)
+    assert window.review.project.source.section.start_ms == 10000
+    window.show_page(window.tools)
+    window.tools.combo.setCurrentIndex(window.tools.combo.findData("suggest"))
+    window.tools.submit()
+    qtbot.waitUntil(lambda: not window.job.running)
+    assert "Döküm bulunamadı" in window.log.toPlainText()
+    assert window.retry.isEnabled()
+    window.retry.click()
+    qtbot.waitUntil(lambda: not window.job.running)
+    assert window.job.args.count("--json-progress") == 1
+    assert "Döküm bulunamadı" in window.state.text()
