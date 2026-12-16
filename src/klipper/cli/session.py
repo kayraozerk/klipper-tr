@@ -6,6 +6,7 @@ import json
 import math
 import re
 import resource
+import shutil
 import sys
 from collections import Counter
 from pathlib import Path
@@ -344,9 +345,19 @@ def _auto(args: argparse.Namespace) -> int:
             allow_language_mismatch=args.allow_language_mismatch,
             json_progress=progress,
         )
+    except asr.LanguageMismatchError:
+        # A new project without a transcript is only an empty shell; drop it so the
+        # run with the right track lands in the main folder, not "(2)".
+        if (
+            not resumed
+            and store.load_transcript(folder) is None
+            and [path.name for path in output.iterdir()] == [folder.name]
+        ):
+            shutil.rmtree(output, ignore_errors=True)
+        raise
     except store.ImmutableTranscriptError as exc:
         raise ValueError(
-            "Bu kayıt için başka ayarlarla döküm var. Yeni proje için --fresh kullanın."
+            "Bu proje eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh kullanın."
         ) from exc
     count = sum(sentence.unreliable for sentence in transcript.sentences)
     total = len(transcript.sentences)

@@ -13,10 +13,10 @@ _BOILERPLATE = re.compile(
     r"|(?:kanal[ıi]m[ıi]za |kanala )?abone olmayı unutmayın"
     r"|(?:çeviri ve )?altyazı m ?k)"
 )
-# Omit homographs such as "her", "an" and "on" that are common in Turkish.
+# Omit homographs common in Turkish: "her", "an", "on", "he" (an interjection).
 _ENGLISH = frozenset(
     "the and or but because neither nor if of to for from with by "
-    "that this these those it its you your we our they their he she "
+    "that this these those it its you your we our they their she "
     "is are was were am been have has had do does did will would could "
     "not so as which what when where why how there here than then".split()
 )

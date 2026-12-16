@@ -25,6 +25,15 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `auto` and `transcribe` stop when Whisper detects a different language with at least 50% confidence. Use `--allow-language-mismatch` to skip this check.
 - Whisper now transcribes without carrying previous text across windows and ignores old decode caches. Selection excludes repetition loops, common Whisper boilerplate and likely English sentences. `auto` stops before export if more than 30% of sentences are unreliable.
 - Context warnings no longer lower a clip's score. Matched expressions remain visible in flags and ranking reasons, so advice-heavy passages can rank alongside other clips.
+- Project search ignores hidden folders such as an interrupted `.project-*` staging directory. Folder names drop leading dots and trailing dots or spaces and use Unicode NFC. The checkout is detected only when `pyproject.toml` names `klipper-tr`.
+- A second job in the same output root now waits up to 30 seconds and then reports that another Klipper job is running, instead of failing at once.
+- The language error also mentions `--allow-language-mismatch`. Detection samples up to three 30-second windows from the first 90 seconds and follows the majority. A new project stopped by a language error is removed, so clips from the corrected run go to the main folder, not `(2)`.
+- A project made with older transcript settings is detected before any model work and reports a clear message.
+- "He" is no longer treated as an English word, so "He, tamam." stays reliable.
+
+### Upgrade notes
+
+- Transcripts made before this release (Whisper adapter v1) cannot be resumed. Run `klipper auto <video> --fresh` once to transcribe again into a numbered sibling folder.
 
 ## [0.3.0] - 2026-12-16
 

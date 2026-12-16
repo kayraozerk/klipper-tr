@@ -77,19 +77,51 @@ def _extract(
         raise MediaError(f"Audio extraction failed: {result.stderr.strip()}")
 
 
-def _check_language(source: Path, track: int, section: Range, adapter: Adapter) -> None:
-    """Check the first audible portion of the selected section before decoding."""
+class LanguageMismatchError(ValueError):
+    """The selected audio track does not sound Turkish."""
+
+
+LANGUAGE_OFFSETS_MS = (0, 30_000, 60_000)
+
+
+def _detect(
+    source: Path, track: int, section: Range, adapter: Adapter
+) -> list[tuple[str, float]]:
+    """Sample a few 30 s windows from the first 90 s of the section."""
+    results = []
     with TemporaryDirectory() as temp:
-        wav = Path(temp) / "language.wav"
-        _extract(source, track, section, wav, language_sample=True)
-        with wave.open(str(wav)) as sample:
-            if not sample.getnframes():
-                return
-        language, probability = adapter.detect_language(wav)
+        for number, offset in enumerate(LANGUAGE_OFFSETS_MS):
+            start = section.start_ms + offset
+            if number and start >= section.end_ms:
+                break
+            wav = Path(temp) / f"language{number}.wav"
+            window = Range(start_ms=start, end_ms=max(section.end_ms, start + 1))
+            _extract(source, track, window, wav, language_sample=True)
+            with wave.open(str(wav)) as sample:
+                if not sample.getnframes():
+                    continue
+            results.append(adapter.detect_language(wav))
+    return results
+
+
+def _check_language(source: Path, track: int, section: Range, adapter: Adapter) -> None:
+    """Stop when the dominant sampled language is confidently not Turkish."""
+    results = _detect(source, track, section, adapter)
+    if not results:
+        return
+    votes: dict[str, list[float]] = {}
+    for language, probability in results:
+        votes.setdefault(language, []).append(probability)
+    language, probabilities = max(
+        votes.items(), key=lambda item: (len(item[1]), max(item[1]))
+    )
+    probability = max(probabilities)
     if language != "tr" and probability >= 0.5:
-        raise ValueError(
+        raise LanguageMismatchError(
             f"Bu ses izi Türkçe görünmüyor (algılanan: {language}, %{probability * 100:.0f}). "
-            f"Doğru izi seçin: --audio-track N. {probe(source).audio_summary(track)}"
+            "Doğru izi seçin: --audio-track N. Ses izi doğru ve Türkçeyse "
+            "--allow-language-mismatch ile devam edebilirsiniz. "
+            f"{probe(source).audio_summary(track)}"
         )
 
 
@@ -171,20 +203,20 @@ def transcribe(
         adapter = MLXWhisper()
     if cancelled and cancelled():
         raise Cancelled()
+    prompt = _prompt(folder)
+    key = cache_key(project, adapter, language, prompt)
+    parts = list(windows(project.source.section))
+    existing = store.load_transcript(folder)
+    if existing is not None and not force and existing.cache_key != key:
+        raise store.ImmutableTranscriptError(
+            "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
+        )
     # An earlier override must not silently exempt the next run, even on a cache hit.
     if not allow_language_mismatch:
         _check_language(
             folder / project.source.path, track, project.source.section, adapter
         )
-    prompt = _prompt(folder)
-    key = cache_key(project, adapter, language, prompt)
-    parts = list(windows(project.source.section))
-    existing = store.load_transcript(folder)
     if existing is not None and not force:
-        if existing.cache_key != key:
-            raise store.ImmutableTranscriptError(
-                "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
-            )
         if progress:
             progress(Progress(len(parts), len(parts), True))
         return existing

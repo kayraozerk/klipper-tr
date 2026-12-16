@@ -54,9 +54,7 @@ def mock_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Token]:
 
         def detect_language(self, wav: Path) -> tuple[str, float]:
             with wave.open(str(wav)) as audio:
-                assert audio.getnframes() / audio.getframerate() == pytest.approx(
-                    30, abs=0.05
-                )
+                assert 0 < audio.getnframes() / audio.getframerate() <= 30.05
             return "tr", 0.97
 
         def recognize(
@@ -526,7 +524,9 @@ def test_track_selection_language_override_and_resume(
     args = ("auto", str(source), "--out", str(out))
     assert run_cli(*args, "--audio-track", "0") == 1
     error = capsys.readouterr().err
-    assert "Doğru izi seçin: --audio-track N. Ses izleri:" in error
+    assert "Doğru izi seçin: --audio-track N." in error
+    assert "--allow-language-mismatch" in error
+    assert "Ses izleri:" in error
     folder = out / source.stem / ".klipper"
     assert Path(project) == folder
     assert store.load_transcript(folder) is not None
@@ -585,3 +585,115 @@ def test_auto_reliability_threshold(
         assert result == 0
         assert "güvenilmez döküm: 3 cümle" in captured.out
     assert not list(tmp_path.glob("*/*.mp4"))
+
+
+def test_project_search_skips_hidden_folders(
+    recording: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from klipper.application import session
+    from klipper.domain import Permission
+
+    out = tmp_path / "out"
+    permission = Permission(use=True, demo=False)
+    first, resumed = session.initialize(recording, permission, output_dir=out)
+    assert not resumed
+    hidden = out / ".project-leftover"
+    first.parent.rename(hidden)
+    second, resumed = session.initialize(recording, permission, output_dir=out)
+    assert not resumed and second.parent.name == "synthetic"
+
+
+def test_root_lock_waits_then_explains(tmp_path: Path, monkeypatch) -> None:
+    import threading
+    import time
+
+    from klipper.application import session
+
+    monkeypatch.setattr(session, "LOCK_WAIT_S", 0.3)
+    with store.file_lock(tmp_path / ".projects.lock"):
+        with pytest.raises(ValueError, match="başka bir Klipper işi sürüyor"):
+            with session._root_lock(tmp_path):
+                pass
+
+    holder = store.file_lock(tmp_path / ".projects.lock")
+    holder.__enter__()
+    timer = threading.Timer(0.1, lambda: holder.__exit__(None, None, None))
+    timer.start()
+    started = time.monotonic()
+    with session._root_lock(tmp_path):
+        assert time.monotonic() - started >= 0.05
+    timer.join()
+
+
+@pytest.mark.parametrize(
+    ("results", "fails"),
+    [
+        ([("en", 0.9), ("tr", 0.9), ("tr", 0.8)], False),
+        ([("en", 0.9), ("en", 0.8), ("tr", 0.9)], True),
+        ([("en", 0.4), ("en", 0.3), ("tr", 0.9)], False),
+    ],
+)
+def test_language_samples_use_majority(
+    recording: Path, results: list[tuple[str, float]], fails: bool
+) -> None:
+    calls = iter(results)
+
+    class Adapter:
+        def detect_language(self, wav: Path) -> tuple[str, float]:
+            return next(calls)
+
+    args = (recording, 1, Range(start_ms=0, end_ms=68_000), Adapter())
+    if fails:
+        with pytest.raises(asr.LanguageMismatchError, match="allow-language-mismatch"):
+            asr._check_language(*args)
+    else:
+        asr._check_language(*args)
+
+
+def test_language_failure_removes_empty_project_folder(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+) -> None:
+    source = tmp_path / "video.mp4"
+    shutil.copyfile(recording, source)
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        asr.MLXWhisper, "detect_language", lambda self, wav: ("en", 0.95)
+    )
+    assert run_cli("auto", str(source), "--out", str(out)) == 1
+    assert not (out / "video").exists() and not (out / "video (2)").exists()
+
+
+def test_auto_explains_old_transcript_settings(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    source = tmp_path / "video.mp4"
+    shutil.copyfile(recording, source)
+    out = tmp_path / "out"
+    monkeypatch.setattr(
+        selection,
+        "select_candidates",
+        lambda *a, **k: selection.SelectionResult([], []),
+    )
+    run_cli("auto", str(source), "--out", str(out))
+    folder = out / "video" / ".klipper"
+    assert store.load_transcript(folder) is not None
+    capsys.readouterr()
+    monkeypatch.setattr(asr.MLXWhisper, "adapter_version", "fixture-old")
+
+    def no_language(*args: object) -> None:
+        raise AssertionError("language detection must not run first")
+
+    monkeypatch.setattr(asr, "_check_language", no_language)
+    assert run_cli("auto", str(source), "--out", str(out)) == 1
+    assert "eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh" in (
+        capsys.readouterr().err
+    )
