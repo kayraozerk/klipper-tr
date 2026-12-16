@@ -36,6 +36,8 @@ def classify(text: str) -> list[Sentence]:
         ("Altyazı M. K.", "boilerplate"),
         ("Because coffee contains neither fat nor cholesterol...", "english"),
         ("The point is that you need to rest.", "english"),
+        ("I do.", "english"),
+        ("It has to do so.", "english"),
     ],
 )
 def test_unreliable(text: str, reason: str) -> None:
@@ -66,6 +68,10 @@ def test_unreliable(text: str, reason: str) -> None:
         "Bir ileri bir geri bir ileri bir geri.",
         "Abone olmayı unutmayın demek bana garip geliyor.",
         "The ve and kelimelerini biliyoruz.",
+        "As vale geldi.",
+        "Ufak, yaramaz it.",
+        "He, tamam.",
+        "He abi aynen.",
     ],
 )
 def test_normal_speech(text: str) -> None:

@@ -5,8 +5,10 @@ import sys
 import wave
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -77,20 +79,84 @@ def _extract(
         raise MediaError(f"Audio extraction failed: {result.stderr.strip()}")
 
 
-def _check_language(source: Path, track: int, section: Range, adapter: Adapter) -> None:
-    """Check the first audible portion of the selected section before decoding."""
+class LanguageMismatchError(ValueError):
+    """The selected audio track does not sound Turkish."""
+
+
+LANGUAGE_OFFSETS_MS = (0, 30_000, 60_000)
+SLOT_MS = 30_000
+MIN_CONFIDENCE = 0.5
+
+
+def _detect(
+    source: Path, track: int, section: Range, adapter: Adapter
+) -> list[tuple[str, float]]:
+    """Sample three separate 30 s slots from the first 90 s of the section."""
+    results = []
     with TemporaryDirectory() as temp:
-        wav = Path(temp) / "language.wav"
-        _extract(source, track, section, wav, language_sample=True)
-        with wave.open(str(wav)) as sample:
-            if not sample.getnframes():
-                return
-        language, probability = adapter.detect_language(wav)
-    if language != "tr" and probability >= 0.5:
-        raise ValueError(
-            f"Bu ses izi Türkçe görünmüyor (algılanan: {language}, %{probability * 100:.0f}). "
-            f"Doğru izi seçin: --audio-track N. {probe(source).audio_summary(track)}"
+        for number, offset in enumerate(LANGUAGE_OFFSETS_MS):
+            start = section.start_ms + offset
+            if number and start >= section.end_ms:
+                break
+            end = max(min(section.end_ms, start + SLOT_MS), start + 1)
+            wav = Path(temp) / f"language{number}.wav"
+            _extract(
+                source,
+                track,
+                Range(start_ms=start, end_ms=end),
+                wav,
+                language_sample=True,
+            )
+            with wave.open(str(wav)) as sample:
+                if not sample.getnframes():
+                    continue
+            results.append(adapter.detect_language(wav))
+    return results
+
+
+def _check_language(source: Path, track: int, section: Range, adapter: Adapter) -> None:
+    """Stop when confident samples mostly agree on a language other than Turkish."""
+    votes: dict[str, list[float]] = {}
+    for language, probability in _detect(source, track, section, adapter):
+        if probability >= MIN_CONFIDENCE:
+            votes.setdefault(language, []).append(probability)
+    if not votes or "tr" in votes:
+        return
+    language, probabilities = max(
+        votes.items(), key=lambda item: (len(item[1]), max(item[1]))
+    )
+    if language != "tr":
+        raise LanguageMismatchError(
+            "Bu ses izi Türkçe görünmüyor "
+            f"(algılanan: {language}, %{max(probabilities) * 100:.0f}). "
+            "Doğru izi seçin: --audio-track N. Ses izi doğru ve Türkçeyse "
+            "--allow-language-mismatch ile devam edebilirsiniz. "
+            f"{probe(source).audio_summary(track)}"
         )
+
+
+def stale_transcript(folder: Path, adapter_type: type, *, language: str = "tr") -> bool:
+    """Tell whether the saved transcript predates the current decode settings.
+
+    Computed without loading or hashing the model: the stored model hash stands in
+    for the adapter's, so only the version-like inputs can differ.
+    """
+    existing = store.load_transcript(folder)
+    if existing is None:
+        return False
+    engine = getattr(adapter_type, "engine_version", None)
+    if engine is None:
+        try:
+            engine = version("mlx-whisper")
+        except PackageNotFoundError:
+            engine = existing.engine_version
+    stub = SimpleNamespace(
+        model=SimpleNamespace(sha256=existing.model_sha256),
+        engine_version=engine,
+        adapter_version=adapter_type.adapter_version,
+    )
+    key = cache_key(store.open_project(folder), stub, language, _prompt(folder))  # type: ignore[arg-type]
+    return key != existing.cache_key
 
 
 def _user_home() -> Path:
@@ -171,20 +237,20 @@ def transcribe(
         adapter = MLXWhisper()
     if cancelled and cancelled():
         raise Cancelled()
+    prompt = _prompt(folder)
+    key = cache_key(project, adapter, language, prompt)
+    parts = list(windows(project.source.section))
+    existing = store.load_transcript(folder)
+    if existing is not None and not force and existing.cache_key != key:
+        raise store.ImmutableTranscriptError(
+            "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
+        )
     # An earlier override must not silently exempt the next run, even on a cache hit.
     if not allow_language_mismatch:
         _check_language(
             folder / project.source.path, track, project.source.section, adapter
         )
-    prompt = _prompt(folder)
-    key = cache_key(project, adapter, language, prompt)
-    parts = list(windows(project.source.section))
-    existing = store.load_transcript(folder)
     if existing is not None and not force:
-        if existing.cache_key != key:
-            raise store.ImmutableTranscriptError(
-                "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
-            )
         if progress:
             progress(Progress(len(parts), len(parts), True))
         return existing

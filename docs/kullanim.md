@@ -105,7 +105,7 @@ Aynı kaydı tekrar verdiğinizde mevcut proje ve tamamlanmış klipler kullanı
 
 Birden fazla ses izi varsa `auto` ve `init` izlerin dilini, başlığını ve seçilen izi gösterir. Klipper önce Türkçe etiketli (`tur` veya `tr`) izi, ardından özgün (`original`), varsayılan (`default`) ve son olarak ilk izi tercih eder. Ses izleri **0’dan** başlar. Örneğin ikinci izi seçmek için `uv run klipper auto video.mp4 --audio-track 1` kullanın. Elle çalışırken izi `klipper init video.mp4 --audio-track 1` ile seçin.
 
-Klipper baştaki sessizliği atlayıp en fazla 30 saniyeyi dinler. Başka bir dili en az %50 olasılıkla algılarsa durur. Önce seçilen izi dinleyin. Dosyada yalnız dublaj varsa Türkçe ses içeren bir kayıt kullanın. Dil yanlış algılandıysa `auto` veya `transcribe` komutuna `--allow-language-mismatch` ekleyerek yalnızca dil kontrolünü atlayabilirsiniz.
+Klipper ilk 90 saniyeden üç kısa örnek dinler. En az %50 olasılıkla Türkçe algılanan bir örnek varsa devam eder; hiç Türkçe örnek yoksa ve başka bir dil en az %50 olasılıkla algılanırsa durur. Bu durumda geride dökümsüz bir proje klasörü kalabilir; zararsızdır, farklı bir iz seçerseniz ayrı bir `(2)` klasörü açılır. Önce seçilen izi dinleyin. Dosyada yalnız dublaj varsa Türkçe ses içeren bir kayıt kullanın. Dil yanlış algılandıysa `auto` veya `transcribe` komutuna `--allow-language-mismatch` ekleyerek yalnızca dil kontrolünü atlayabilirsiniz.
 
 Tekrar döngüleri, bilinen kalıplar ve İngilizce görünen cümleler adaylardan çıkarılır. Cümlelerin %30’undan fazlası güvenilmezse `auto` klip yazmadan durur.
 

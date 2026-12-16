@@ -2,7 +2,8 @@
 
 import csv
 import shutil
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import StringIO
@@ -34,6 +35,8 @@ from klipper.media import (
 from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import digest
 
+LOCK_WAIT_S = 30.0
+
 
 def initialize(
     video: Path,
@@ -53,11 +56,16 @@ def initialize(
     root = output_root(output_dir)
     fingerprint = digest(video)
     name = video_name(video)
-    with store.file_lock(root / ".projects.lock"):
+    with _root_lock(root):
         legacy = None
         if not fresh:
             directories = sorted(
-                root.iterdir(), key=lambda path: (path.name != name, path.name)
+                (
+                    path
+                    for path in root.iterdir()
+                    if not path.name.startswith(".") and path.is_dir()
+                ),
+                key=lambda path: (path.name != name, path.name),
             )
             folder = _find_project(
                 (path / PROJECT_FOLDER for path in directories),
@@ -70,7 +78,14 @@ def initialize(
             old_root = root / "projeler"
             if old_root.is_dir():
                 legacy = _find_project(
-                    sorted(old_root.iterdir()), fingerprint, section, audio_index
+                    sorted(
+                        path
+                        for path in old_root.iterdir()
+                        if not path.name.startswith(".")
+                    ),
+                    fingerprint,
+                    section,
+                    audio_index,
                 )
         with TemporaryDirectory(prefix=".project-", dir=root) as staging:
             project = Path(staging) / PROJECT_FOLDER
@@ -97,6 +112,19 @@ def initialize(
                 destination.rmdir()
                 raise
             return destination / PROJECT_FOLDER, legacy is not None
+
+
+@contextmanager
+def _root_lock(root: Path) -> Iterator[None]:
+    """Wait briefly for a parallel job in the same output root."""
+    try:
+        with store.file_lock(root / ".projects.lock", timeout=LOCK_WAIT_S):
+            yield
+    except BlockingIOError:
+        raise ValueError(
+            "Bu klasörde başka bir Klipper işi sürüyor. "
+            "O iş bitince aynı komutu tekrar çalıştırın."
+        ) from None
 
 
 def _new_project(

@@ -19,6 +19,9 @@ from klipper.domain import Candidate, Permission, Project, Range, Transcript
 from klipper.media import MediaError, MediaInfo, probe
 
 COMMANDS = {"init", "suggest", "review", "measure", "auto", "bench"}
+_OLD_TRANSCRIPT = (
+    "Bu proje eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh kullanın."
+)
 _ERRORS = (OSError, ValueError, RuntimeError, MediaError, ImportError)
 
 
@@ -334,6 +337,8 @@ def _auto(args: argparse.Namespace) -> int:
         info=info,
         audio_index=index,
     )
+    if resumed and asr.stale_transcript(folder, MLXWhisper):
+        raise ValueError(_OLD_TRANSCRIPT)
     output = folder.parent
     label = "Proje (devam ediliyor)" if resumed else "Proje"
     _report(progress, f"{label}: {folder}", project=str(folder))
@@ -345,9 +350,7 @@ def _auto(args: argparse.Namespace) -> int:
             json_progress=progress,
         )
     except store.ImmutableTranscriptError as exc:
-        raise ValueError(
-            "Bu kayıt için başka ayarlarla döküm var. Yeni proje için --fresh kullanın."
-        ) from exc
+        raise ValueError(_OLD_TRANSCRIPT) from exc
     count = sum(sentence.unreliable for sentence in transcript.sentences)
     total = len(transcript.sentences)
     if 10 * count > 3 * total:

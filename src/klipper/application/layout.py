@@ -2,10 +2,25 @@
 
 import os
 import re
+import tomllib
 from pathlib import Path
+from unicodedata import normalize
 
 PROJECT_FOLDER = ".klipper"
+PROJECT_NAME = "klipper-tr"
 _CODE_DIRECTORY = Path(__file__).resolve().parents[3]
+
+
+def _is_checkout(directory: Path) -> bool:
+    """Accept only a git checkout whose pyproject names this project."""
+    if not (directory / ".git").exists():
+        return False
+    try:
+        data = tomllib.loads((directory / "pyproject.toml").read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+    project = data.get("project")
+    return isinstance(project, dict) and project.get("name") == PROJECT_NAME
 
 
 def output_root(override: Path | None = None) -> Path:
@@ -14,9 +29,7 @@ def output_root(override: Path | None = None) -> Path:
         configured = os.getenv("KLIPPER_OUTPUT_DIR")
         if configured:
             override = Path(configured)
-        elif (_CODE_DIRECTORY / ".git").exists() and (
-            _CODE_DIRECTORY / "pyproject.toml"
-        ).is_file():
+        elif _is_checkout(_CODE_DIRECTORY):
             override = _CODE_DIRECTORY / "çıktılar"
         else:
             override = Path.home() / "Movies" / "Klipper"
@@ -25,5 +38,7 @@ def output_root(override: Path | None = None) -> Path:
 
 def video_name(video: Path) -> str:
     """Keep the video stem and remove characters unsafe in a directory name."""
-    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", video.stem)
-    return name if name.strip(" .") else "video"
+    name = normalize("NFC", video.stem)
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name)
+    name = name.lstrip(". ").rstrip(". ")
+    return name or "video"

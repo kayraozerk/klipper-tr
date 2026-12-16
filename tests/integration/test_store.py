@@ -258,3 +258,14 @@ def test_approval_and_export_receipt_preserve_content_revision(tmp_path, saved_p
     assert (
         recorded.edit.approved_revision == recorded.revision == saved_project.revision
     )
+
+
+def test_file_lock_waits_for_release(tmp_path):
+    import threading
+
+    path = tmp_path / "wait.lock"
+    with store.file_lock(path):
+        threading.Timer(0.1, lambda: None).start()
+        with pytest.raises(BlockingIOError):
+            with store.file_lock(path, timeout=0.15):
+                pass
