@@ -35,7 +35,7 @@ def _video(ffmpeg: Path, path: Path, source: str, *extra: str) -> Path:
             "-preset",
             "ultrafast",
             "-pix_fmt",
-            "yuv420p",
+            "yuv444p",  # odd sizes (321x181) are invalid in 4:2:0 on some FFmpeg builds,
             "-c:a",
             "aac",
             "-shortest",
