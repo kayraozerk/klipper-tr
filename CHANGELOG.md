@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
 ### Added
 
 - Desktop **Düzelt** view with Time, Captions and Framing tabs, a revision and "Onay gerekli" badge, optional quick proof after each correction, full proof on approve, and an export dialog (⌘E) with template, folder and `_2` name preview, followed by a prefilled measurement form.
@@ -113,7 +115,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables.
 - Captions keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px and skip punctuation when highlighting speech.
 
-[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.1.0...v0.2.0
