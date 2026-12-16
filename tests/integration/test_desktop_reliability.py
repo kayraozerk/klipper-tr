@@ -221,3 +221,23 @@ def test_instance_name_depends_on_settings(
     first = server_name()
     monkeypatch.setenv("KLIPPER_HOME", str(tmp_path / "b"))
     assert server_name() != first and first.startswith("klipper-")
+
+
+def test_cancel_after_leader_exit_still_stops_children(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the CLI leader has just exited, its surviving children still get
+    SIGINT and the forced-stop timer (cancel must not return early)."""
+    job = Job()
+    process = Mock(pid=4242)
+    process.poll.return_value = 0  # leader already exited, not yet reported
+    job.process = process
+    job.running = True
+    monkeypatch.setattr(jobs, "_group_members", lambda _: {4343: "t0"})
+    monkeypatch.setattr(jobs, "_in_session", lambda pid, sid: pid == 4343)
+    sent: list[tuple[int, int]] = []
+    monkeypatch.setattr(jobs.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    job.cancel()
+    assert sent == [(4343, signal.SIGINT)]
+    assert job.cancel_timer.isActive()
+    job.cancel_timer.stop()

@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Known limitations
+
+- Cancelling a desktop job signals the recorded members of the job's own session after checking their start time; on macOS there is no process handle API, so a PID reused in the microseconds between that check and the signal cannot be ruled out entirely.
+
 ### Added
 
 - Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket). If the first instance cannot be reached, the launch retries the lock and then opens its own window.

@@ -99,13 +99,18 @@ class Job(QObject):
             return
         self.cancelled = True
         process = self.process
-        if process is None or not self._live_leader(process):
+        if process is None:
             return
+        # Record the session's members even when the CLI leader has already
+        # exited: its FFmpeg or Python children may still be running and must
+        # get the same grace period and forced stop.
         self.members = {
             pid: started
             for pid, started in _group_members(process.pid).items()
             if _in_session(pid, process.pid)
         }
+        if not self.members and not self._live_leader(process):
+            return
         self._signal(process, signal.SIGINT)
         self.cancel_timer.start(GRACE_MS)
 
