@@ -1,11 +1,14 @@
 """Initialize projects, select clips, and record review sessions."""
 
 import csv
+import shutil
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import StringIO
 from itertools import count
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from klipper import render, selection, store
@@ -27,6 +30,7 @@ from klipper.media import (
     probe,
 )
 
+from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import digest
 
 
@@ -35,10 +39,55 @@ def initialize(
     permission: Permission,
     *,
     section: Range | None = None,
-    projects_dir: Path | None = None,
+    output_dir: Path | None = None,
+    fresh: bool = False,
 ) -> Path:
-    """Create a fresh project referencing the original, unmodified video."""
+    """Resume or create a project inside its recording's output folder."""
     video = video.expanduser().absolute()
+    root = output_root(output_dir)
+    fingerprint = digest(video)
+    name = video_name(video)
+    with store.file_lock(root / ".projects.lock"):
+        legacy = None
+        if not fresh:
+            directories = sorted(
+                root.iterdir(), key=lambda path: (path.name != name, path.name)
+            )
+            folder = _find_project(
+                (path / PROJECT_FOLDER for path in directories), fingerprint, section
+            )
+            if folder is not None:
+                return folder
+            old_root = root / "projeler"
+            if old_root.is_dir():
+                legacy = _find_project(sorted(old_root.iterdir()), fingerprint, section)
+        with TemporaryDirectory(prefix=".project-", dir=root) as staging:
+            project = Path(staging) / PROJECT_FOLDER
+            if legacy is None:
+                store.save_project(
+                    project, _new_project(video, permission, fingerprint, section)
+                )
+            else:
+                with store.file_lock(legacy / ".klipper.lock"):
+                    shutil.copytree(legacy, project)
+            for number in count(1):
+                destination = root / (name if number == 1 else f"{name} ({number})")
+                try:
+                    destination.mkdir()
+                except FileExistsError:
+                    continue
+                break
+            try:
+                project.rename(destination / PROJECT_FOLDER)
+            except OSError:
+                destination.rmdir()
+                raise
+            return destination / PROJECT_FOLDER
+
+
+def _new_project(
+    video: Path, permission: Permission, fingerprint: str, section: Range | None
+) -> Project:
     info = probe(video)
     try:
         check_audio(video, info)
@@ -50,10 +99,10 @@ def initialize(
         raise ValueError(
             f"'{video.name}' dosyasındaki ses tamamen sessiz. Sesi duyulan bir video seçin."
         ) from exc
-    project = Project(
+    return Project(
         schema_version=SCHEMA_VERSION,
         project_id=uuid4(),
-        source_sha256=digest(video),
+        source_sha256=fingerprint,
         source=Source(
             path=str(video),
             duration_ms=info.duration_ms,
@@ -66,31 +115,19 @@ def initialize(
         ),
         permission=permission,
     )
-    directory = projects_dir if projects_dir is not None else video.parent
-    directory.mkdir(parents=True, exist_ok=True)
-    extension = "" if projects_dir is not None else ".klipper"
-    for number in count(1):
-        suffix = f"_{number}" if number > 1 else ""
-        folder = directory / f"{video.stem}{suffix}{extension}"
-        try:
-            folder.mkdir()
-        except FileExistsError:
-            continue
-        store.save_project(folder, project)
-        return folder
 
 
-def find_project(projects_dir: Path, video: Path) -> Path | None:
-    """Find the first project in a folder created from the same video bytes."""
-    if not projects_dir.is_dir():
-        return None
-    fingerprint = digest(video.expanduser().absolute())
-    for folder in sorted(projects_dir.iterdir()):
+def _find_project(
+    folders: Iterable[Path], fingerprint: str, section: Range | None
+) -> Path | None:
+    for folder in folders:
         try:
-            if store.open_project(folder).source_sha256 == fingerprint:
-                return folder
+            project = store.open_project(folder)
         except (OSError, ValueError, RuntimeError):
             continue
+        expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
+        if project.source_sha256 == fingerprint and project.source.section == expected:
+            return folder
     return None
 
 

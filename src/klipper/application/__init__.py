@@ -1,21 +1,20 @@
 """Render, approve and publish the current edit of a local project."""
 
-import re
 import shutil
 from contextlib import ExitStack
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
-from unicodedata import normalize
 
 from pydantic import BaseModel
 
 from klipper import captions, render, store
 from klipper.domain import SHA256, Export, Project
 
+from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import Recipe, digest, prepare
 
 
@@ -98,12 +97,6 @@ def approve(
         return artifact
 
 
-def _name(value: str) -> str:
-    """Make a filesystem-safe slug that keeps Turkish letters."""
-    slug = re.sub(r"[^\w.-]+|_+", "-", normalize("NFC", value))
-    return re.sub(r"-{2,}", "-", slug).strip("-.")[:48] or "clip"
-
-
 def _reserve(directory: Path, stem: str, cleanup: ExitStack) -> Path:
     """Claim all three names exclusively, including on non-hardlink volumes."""
     index = 1
@@ -137,9 +130,12 @@ def export(folder: Path, output_dir: Path | None = None) -> Export:
         artifact, recipe = _verified(folder, project)
         if artifact.approved_at is None:
             raise ValueError("Approve the full proof first.")
-        directory = (
-            (output_dir or Path.home() / "Movies" / "Klipper").expanduser().absolute()
-        )
+        if output_dir is not None:
+            directory = output_dir.expanduser().absolute()
+        elif folder.name == PROJECT_FOLDER:
+            directory = folder.parent
+        else:
+            directory = output_root() / video_name(Path(project.source.path))
         directory.mkdir(parents=True, exist_ok=True)
         order = next(
             (
@@ -149,7 +145,7 @@ def export(folder: Path, output_dir: Path | None = None) -> Export:
             ),
             1,
         )
-        stem = f"{date.today()}_{_name(Path(project.source.path).stem)}_c{order}"
+        stem = f"c{order}"
         with TemporaryDirectory(dir=directory) as staging:
             copy = Path(staging) / "proof.mp4"
             shutil.copyfile(artifact.path, copy)

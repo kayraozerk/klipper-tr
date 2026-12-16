@@ -5,6 +5,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Keep each recording's exports (`c1` through `c3` with MP4, SRT and JSON files) in its own folder, with working files under `.klipper/`. The checkout defaults to `çıktılar/`; installed copies fall back to `~/Movies/Klipper`. Override the root with `KLIPPER_OUTPUT_DIR` or `--out`.
+- Resume the same recording's project by default. Use `--fresh` to create a numbered sibling folder and keep previous runs.
+- Reuse projects from a previous `projeler/` directory when the same output root is selected.
+
 ## [0.3.0] - 2026-12-16
 
 ### Added
