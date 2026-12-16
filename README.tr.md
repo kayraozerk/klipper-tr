@@ -24,15 +24,15 @@
 
 - **Çevrimdışı ve ücretsiz.** Model bir kez indirildikten sonra döküm, klip seçimi ve üretim bilgisayarınızda çalışır. Hesap ve yükleme yok.
 - **Türkçeye özen.** Kendi tuttuğunuz özel ad sözlüğüyle Whisper large-v3-turbo, konuşma dili kontrolü, ses izi seçimi ve Türkçe cümle yapısını okuyan seçim kuralları.
-- **Kadrajı siz seçersiniz.** Görüntünün tamamını sığdırın ya da logo ve konuk gibi korunan bölgelerle sabit 9:16 kırpma kullanın; altyazı alt banda göre konumlanır, ses iki geçişte -14 LUFS'a normalleştirilir.
-- **Kontrol sizde.** Her aday neden seçildiğini ve nelere bakmanız gerektiğini (olumsuzluk, tavsiye, özel ad) gösterir. Zamanı ve altyazıyı düzeltin, provayı izleyin, onaylayın, sonra dışa aktarın. Masaüstünde yapabildiğiniz her şeyin komut satırı karşılığı vardır.
+- **Kadrajı siz seçersiniz.** Görüntünün tamamını sığdırın ya da logo ve konuk gibi korunan bölgelerle sabit 9:16 kırpma kullanın; altyazı alt banda göre konumlanır, ses iki geçişte normalleştirilir (-14 LUFS, hazır şablonların varsayılan hedefidir).
+- **Kontrol sizde.** Her aday neden seçildiğini ve nelere bakmanız gerektiğini (olumsuzluk, tavsiye, özel ad) gösterir. Zamanı ve altyazıyı düzeltin, provayı izleyin, onaylayın, sonra dışa aktarın. Her CLI komutu masaüstünde de vardır.
 
 ## Hızlı başlangıç
 
 macOS (Apple Silicon) ve [Homebrew](https://brew.sh) ile:
 
 ```sh
-brew install ffmpeg uv git
+brew install ffmpeg-full uv git && export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
 git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
 uv sync --group gui --group asr
 uv run hf download mlx-community/whisper-large-v3-turbo   # bir kez, ~1,5 GB, internet gerekir
@@ -45,8 +45,8 @@ Terminali tercih ediyorsanız son komut yerine
 
 **Çevrimdışı hazırlık.** İnternet yalnızca `brew install`, `git clone`, `uv sync` ve
 model indirme için gerekir. Sonrasında `uv run --offline` ile ağ kapalıyken çalışır.
-`uv run klipper doctor` FFmpeg'i (libass ile), modeli, yazı tipini ve çevrimdışı
-hazırlığı denetler.
+`uv run klipper doctor` FFmpeg'i (libass ve loudnorm ile), Python'u, Apple Silicon'u ve boş diski denetler; `uv run klipper doctor --json-progress` modeli, yazı tipini ve çevrimdışı kipi de bildirir.
+`ffmpeg-full` formülü altyazı için gereken libass'ı içerir; kalıcı olması için `bin` dizinini kabuk profilinizdeki `PATH`'e ekleyin.
 
 Adım adım kılavuz: [docs/kullanim.md](docs/kullanim.md).
 
@@ -68,7 +68,7 @@ Adım adım kılavuz: [docs/kullanim.md](docs/kullanim.md).
 
 ```mermaid
 flowchart LR
-    A[Kayıt<br/>video veya ses] --> B[Ses izi seçimi<br/>ve dil kontrolü]
+    A[Video dosyası<br/>ses akışlı] --> B[Ses izi seçimi<br/>ve dil kontrolü]
     B --> C[Çevrimdışı döküm<br/>MLX üzerinde Whisper]
     C --> D[Klip adayları<br/>30-60 sn, gerekçe ve uyarılarla]
     D --> E[Düzelt<br/>zaman, altyazı, adlar]
@@ -105,9 +105,9 @@ Apple M2 MacBook Air, 16 GB, sentetik Türkçe kayıtlar (147 sn röportaj, 149 
 | `klipper auto`, ilk çalıştırma (3 klip) | 67-70 sn |
 | `klipper auto`, aynı kayıt ikinci kez | 2 sn |
 | `klipper auto`, 149 sn monolog | 47 sn, 1,86 GB tepe |
-| Gerçek konuşmada çıktı ses seviyesi | -14,2 ile -14,4 LUFS |
+| Sentetik TTS konuşmada çıktı ses seviyesi | -14,2 ile -14,4 LUFS |
 
-Bu sayılar sentetik kayıtlardan; gerçek bir yayında yeniden ölçülecek.
+Bu sayılar sentetik kayıtlarda elle ölçüldü (`klipper bench` ile değil); gerçek bir yayında yeniden ölçülecek.
 Ayrıntı ve yöntem: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Etik ve izin

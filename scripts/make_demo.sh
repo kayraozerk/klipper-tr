@@ -7,9 +7,12 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-work="${1:-${TMPDIR:-/tmp}/klipper-demo}"
-voice="Cem (Enhanced)"
+work="${1:-$(mktemp -d)}"
 mkdir -p "$work"
+work="$(cd "$work" && pwd)"
+voice="Cem (Enhanced)"
+# Start from an empty output root so only this run's clip is picked up.
+rm -rf "$work/çıktılar"
 
 cat > "$work/metin.txt" <<'TXT'
 Merhaba, bugün evde ücretsiz video kliplemek için üç basit adımı anlatacağım.

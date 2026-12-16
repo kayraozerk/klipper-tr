@@ -7,10 +7,13 @@ Bu kılavuz, uzun bir Türkçe konuşma kaydından altyazılı dikey klipler ür
 [Homebrew](https://brew.sh) kurulu olmalı. Sonra şunu çalıştırın:
 
 ```sh
-brew install ffmpeg uv git
+brew install ffmpeg-full uv git
+export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
 ```
 
-- `ffmpeg`: video ve ses işleme.
+`PATH` satırını kabuk profilinize (örn. `~/.zshrc`) de ekleyin; böylece kalıcı olur.
+
+- `ffmpeg-full`: video ve ses işleme. Altyazı için gereken libass bunda vardır; düz `ffmpeg` formülünde yoktur.
 - `uv`: Klipper'ın Python ortamını kurar.
 - `git`: Klipper'ı indirir.
 

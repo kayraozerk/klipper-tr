@@ -28,7 +28,7 @@ See [SIL Open Font License 1.1](src/klipper/captions/fonts/OFL.txt).
 | [Numba](https://numba.pydata.org) | BSD-2-Clause | Used by mlx-whisper |
 | [tiktoken](https://github.com/openai/tiktoken) | MIT | Whisper tokenizer |
 | [huggingface_hub](https://github.com/huggingface/huggingface_hub) | Apache-2.0 | Model download (`hf download`) |
-| [PyTorch](https://pytorch.org) | BSD-3-Clause | Pulled in by mlx-whisper for weight conversion helpers |
+| [PyTorch](https://pytorch.org) | BSD-3-Clause, with bundled Apache-2.0 (and LLVM exception), BSD-2-Clause, BSL-1.0, ISC, MIT and Zlib components | Pulled in by mlx-whisper for weight conversion helpers |
 | [tqdm](https://github.com/tqdm/tqdm) | MPL-2.0 and MIT | Progress bars in dependencies |
 | [more-itertools](https://github.com/more-itertools/more-itertools) | MIT | Used by mlx-whisper |
 
@@ -40,8 +40,8 @@ metadata of the installed distribution (`uv pip show <name>`).
 The desktop application imports PySide6 (Qt for Python), licensed under the
 GNU LGPL v3. Klipper does not modify Qt. You may replace the Qt libraries by
 installing another compatible PySide6 version into the environment. The LGPL
-text is available at <https://www.gnu.org/licenses/lgpl-3.0.html> and in the
-PySide6 wheel's `licenses` data.
+text is available at <https://www.gnu.org/licenses/lgpl-3.0.html> and in the Qt
+for Python documentation.
 
 ## Development dependencies
 

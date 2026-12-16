@@ -23,13 +23,15 @@ measurements will replace this page's synthetic rows.
 
 ## Output loudness
 
-On real speech, exported clips measured between -14.2 and -14.4 LUFS against
+On synthetic TTS speech, exported clips measured between -14.2 and -14.4 LUFS against
 the -14 LUFS target.
+
+Transcription, end-to-end, cache and loudness figures above were timed and measured by hand, not with `klipper bench`.
 
 ## How to reproduce
 
 ```sh
-uv run klipper bench path/to/recording.mp4
+uv run klipper bench path/to/recording.mp4   # transcription and selection only
 uv run --no-sync pytest -m m2        # optional synthetic MLX smoke test
 ```
 

@@ -1,33 +1,49 @@
 #!/usr/bin/env bash
-# Verify the README quick start in a clean clone and a fresh virtual environment.
-# The model download needs internet and is skipped unless CHECK_README_MODEL=1.
+# Verify the README quick start in a clean clone of HEAD with a fresh virtual
+# environment. Uncommitted and untracked files are NOT included, so commit first.
+# Set CHECK_README_WORKTREE=1 to check the working tree instead (pre-commit use).
+# The model download needs internet and runs only with CHECK_README_MODEL=1;
+# `klipper auto` runs end to end only when CHECK_README_VIDEO=/path/to/video is set.
 # Usage: scripts/check_readme.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-fail=0
+src="$tmp/klipper-tr"
+done_steps=()
+skipped=()
 
-echo "== clean copy of the working tree (tracked and new files) =="
-(cd "$root" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "$tmp"
-cd "$tmp"
+if [ "${CHECK_README_WORKTREE:-0}" = "1" ]; then
+  echo "== copy of the working tree (tracked and new files) =="
+  mkdir -p "$src"
+  (cd "$root" && git ls-files -z --cached --others --exclude-standard | tar --null -T - -cf -) | tar -xf - -C "$src"
+else
+  echo "== git clone of HEAD =="
+  git clone --quiet "$root" "$src"
+fi
+cd "$src"
 
 echo "== uv sync --group gui --group asr =="
-UV_PROJECT_ENVIRONMENT="$tmp/.venv" uv sync --group gui --group asr
-run() { UV_PROJECT_ENVIRONMENT="$tmp/.venv" uv run --no-sync "$@"; }
+export UV_PROJECT_ENVIRONMENT="$tmp/venv"
+uv sync --group gui --group asr
+done_steps+=("uv sync")
+run() { uv run --no-sync "$@"; }
 
 echo "== klipper --version =="
 run klipper --version
+done_steps+=("klipper --version")
 
 echo "== klipper doctor =="
-run klipper doctor || { echo "doctor reported problems (model may be missing)"; }
+run klipper doctor
+done_steps+=("klipper doctor")
 
 if [ "${CHECK_README_MODEL:-0}" = "1" ]; then
   echo "== model download =="
   run hf download mlx-community/whisper-large-v3-turbo
+  done_steps+=("model download")
 else
-  echo "== model download skipped (set CHECK_README_MODEL=1 to run it) =="
+  skipped+=("model download (CHECK_README_MODEL=1)")
 fi
 
 echo "== klipper gui import (offscreen) =="
@@ -35,16 +51,25 @@ QT_QPA_PLATFORM=offscreen run python - <<'PY'
 from PySide6.QtWidgets import QApplication
 from klipper.desktop.window import Window
 app = QApplication([])
-window = Window(check=False)
-window.grab()
+Window(check=False).grab()
 print("gui OK")
 PY
+done_steps+=("gui offscreen grab")
 
 echo "== klipper auto --help =="
 run klipper auto --help > /dev/null
+done_steps+=("auto --help")
+
+if [ -n "${CHECK_README_VIDEO:-}" ]; then
+  echo "== klipper auto on ${CHECK_README_VIDEO} =="
+  run klipper auto "$CHECK_README_VIDEO" --out "$tmp/out" --max 1
+  done_steps+=("klipper auto end to end")
+else
+  skipped+=("klipper auto end to end (CHECK_README_VIDEO=...)")
+fi
 
 echo "== relative links in README files and docs =="
-python3 - "$root" <<'PY'
+python3 - "$src" <<'PY'
 import re, sys
 from pathlib import Path
 root = Path(sys.argv[1])
@@ -62,4 +87,7 @@ for f in files:
 print("links OK" if not bad else f"{bad} broken link(s)")
 sys.exit(1 if bad else 0)
 PY
-echo "== all README checks passed =="
+done_steps+=("relative links")
+
+echo "== passed: $(IFS=,; echo "${done_steps[*]}")"
+[ ${#skipped[@]} -eq 0 ] || echo "== not run: $(IFS=,; echo "${skipped[*]}")"

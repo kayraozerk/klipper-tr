@@ -25,15 +25,15 @@
 
 - **Offline and free.** After a one-time model download, transcription, clip selection and rendering all run on your computer. No account, no upload.
 - **Careful with Turkish.** Whisper large-v3-turbo with a vocabulary of names you maintain, a spoken-language check, audio-track selection, and selection rules that read Turkish sentence structure.
-- **Framing you choose.** Fit the whole picture, or use a fixed 9:16 crop with protected regions (logo, guest) and a lower-third-aware caption position; loudness is normalized in two passes to -14 LUFS.
-- **You stay in control.** Every candidate shows why it was picked and what to double-check (negations, advice, names). Correct times and captions, watch a proof, approve it, then export. Everything the desktop app does is also a CLI command.
+- **Framing you choose.** Fit the whole picture, or use a fixed 9:16 crop with protected regions (logo, guest) and a lower-third-aware caption position; loudness is normalized in two passes (-14 LUFS is the default target of the bundled templates).
+- **You stay in control.** Every candidate shows why it was picked and what to double-check (negations, advice, names). Correct times and captions, watch a proof, approve it, then export. Every CLI command is also available in the desktop app.
 
 ## Quick start
 
 On macOS with Apple Silicon, [Homebrew](https://brew.sh) installed:
 
 ```sh
-brew install ffmpeg uv git
+brew install ffmpeg-full uv git && export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
 git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
 uv sync --group gui --group asr
 uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs internet
@@ -47,7 +47,8 @@ the last command. Clips land in `çıktılar/<video name>/` as `c1.mp4`,
 **Offline preparation.** Only `brew install`, `git clone`, `uv sync` and the
 model download need internet. Afterwards run with `uv run --offline` and
 Klipper works with the network off. `uv run klipper doctor` checks FFmpeg
-(with libass), the model, the font and offline readiness.
+(with libass and loudnorm), Python, Apple Silicon and free disk; `uv run klipper doctor --json-progress` also reports the model, the font and offline mode.
+The `ffmpeg-full` formula includes libass, which captions need; add its `bin` directory to your shell profile's `PATH` to keep it.
 
 Full guide (in Turkish): [docs/kullanim.md](docs/kullanim.md).
 
@@ -69,7 +70,7 @@ Full guide (in Turkish): [docs/kullanim.md](docs/kullanim.md).
 
 ```mermaid
 flowchart LR
-    A[Recording<br/>video or audio] --> B[Pick audio track<br/>and language check]
+    A[Video file<br/>with an audio stream] --> B[Pick audio track<br/>and language check]
     B --> C[Offline transcription<br/>Whisper on MLX]
     C --> D[Clip candidates<br/>30-60 s, with reasons and warnings]
     D --> E[Edit<br/>times, captions, names]
@@ -106,9 +107,9 @@ Apple M2 MacBook Air, 16 GB, synthetic Turkish recordings (147 s interview, 149 
 | `klipper auto`, first run (3 clips) | 67-70 s |
 | `klipper auto`, same recording again | 2 s |
 | `klipper auto`, 149 s monologue | 47 s, 1.86 GB peak |
-| Output loudness on real speech | -14.2 to -14.4 LUFS |
+| Output loudness on synthetic TTS speech | -14.2 to -14.4 LUFS |
 
-These numbers come from synthetic recordings; they will be re-measured on a real
+These numbers were timed by hand on synthetic recordings (not with `klipper bench`); they will be re-measured on a real
 broadcast. Details and method: [docs/benchmarks.md](docs/benchmarks.md).
 
 ## Ethics and permission
