@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import platform
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -12,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from klipper import application, asr, store
+from klipper import application, asr, selection, store
+from klipper.application import layout
 from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
 from klipper.cli import main
 from klipper.domain import Range
@@ -96,6 +98,7 @@ def mock_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Token]:
 def test_review_resume_and_measure(
     recording: Path,
     mock_model: list[Token],
+    tmp_path: Path,
     run_cli: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -103,6 +106,8 @@ def test_review_resume_and_measure(
         run_cli(
             "init",
             str(recording),
+            "--out",
+            str(tmp_path),
             "--section",
             "0:00-1:08",
             "--use-permission",
@@ -205,6 +210,8 @@ def test_auto_exports_and_records_zero_candidates(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("KLIPPER_OUTPUT_DIR", raising=False)
+    monkeypatch.setattr(layout, "_CODE_DIRECTORY", tmp_path)
     fingerprint = hashlib.sha256(recording.read_bytes()).hexdigest()
     assert run_cli("auto", str(recording), "--max", "1", "--model", "test/model") == 0
     report = capsys.readouterr().out
@@ -212,7 +219,8 @@ def test_auto_exports_and_records_zero_candidates(
     assert "Aday" in report and "Çıktı klasörü:" in report
     assert "otomatik onaylandı" in report
     output = tmp_path / "Movies" / "Klipper"
-    project = store.open_project(output / "projeler" / recording.stem)
+    folder = output / recording.stem / ".klipper"
+    project = store.open_project(folder)
     assert len(project.exports) == 1
     video = Path(project.exports[0].path)
     assert video.name in report
@@ -223,10 +231,11 @@ def test_auto_exports_and_records_zero_candidates(
     assert receipt["source_sha256"] == fingerprint
     assert receipt["model_id"] == "test/model"
     assert receipt["approval"] == "auto"
-    assert video.stem.endswith("_c1")
+    assert video == folder.parent / "c1.mp4"
+    assert (folder / "transcript.json").is_file()
+    assert (folder / "cache" / "proofs" / "full.json").is_file()
     assert receipt["permission"] == {"use": True, "demo": False, "note": None}
     assert hashlib.sha256(video.read_bytes()).hexdigest() == receipt["sha256"]
-    folder = output / "projeler" / recording.stem
     assert run_cli("review", str(folder), "--at", "00:00:19.500") == 0
     assert "Konum: 00:00:19.500" in capsys.readouterr().out
     updated = store.open_project(folder)
@@ -237,8 +246,11 @@ def test_auto_exports_and_records_zero_candidates(
     assert run_cli("auto", str(recording), "--out", str(output), "--fresh") == 0
     report = capsys.readouterr().out
     assert "Uygun aday bulunamadı" in report and "Dökümde cümle yok" in report
-    folder = output / "projeler" / f"{recording.stem}_2"
-    assert not store.open_project(folder).exports
+    fresh = output / f"{recording.stem} (2)" / ".klipper"
+    assert not store.open_project(fresh).exports
+    assert store.open_project(folder).project_id == project.project_id
+    assert video.is_file()
+    folder = fresh
     assert (
         run_cli(
             "measure", str(folder), "--used", "no", "--edits", "0", "--active-min", "1"
@@ -262,6 +274,33 @@ def test_bench_reports_time_and_memory_without_exporting(
     assert "Süre:" in report and "Tepe RSS:" in report and "Aday: 1" in report
 
 
+def test_init_reuses_legacy_project_in_output_root(
+    recording: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    out = tmp_path / "out"
+    monkeypatch.setenv("KLIPPER_OUTPUT_DIR", str(out))
+    args = ("init", str(recording), "--use-permission")
+    assert run_cli(*args) == 0
+    folder = out / recording.stem / ".klipper"
+    assert Path(capsys.readouterr().out.strip()) == folder
+    project = store.open_project(folder)
+
+    legacy = out / "projeler" / recording.stem
+    legacy.parent.mkdir()
+    folder.rename(legacy)
+    folder.parent.rmdir()
+
+    for _ in range(2):
+        assert run_cli(*args) == 0
+        assert Path(capsys.readouterr().out.strip()) == folder
+        assert store.open_project(folder) == project
+    assert store.open_project(legacy) == project
+
+
 @pytest.fixture
 def interview(ffmpeg: Path) -> Path:
     video = Path(os.getenv("KLIPPER_INTERVIEW", "ornek/roportaj.mp4"))
@@ -282,7 +321,7 @@ def test_auto_interview_m2(interview: Path, tmp_path: Path) -> None:
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    clips = list(tmp_path.glob("*.mp4"))
+    clips = list(tmp_path.glob("*/c1.mp4"))
     assert clips and clips[0].with_suffix(".srt").is_file()
     assert clips[0].with_suffix(".json").is_file()
 
@@ -308,22 +347,53 @@ def test_auto_resumes_and_skips_exported_clips(
     run_cli: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    source = tmp_path / "İçerik: Çığ Şöleni.mp4"
+    shutil.copyfile(recording, source)
     out = tmp_path / "out"
-    args = ("auto", str(recording), "--out", str(out), "--max", "1", "--model", "m")
+    monkeypatch.setenv("KLIPPER_OUTPUT_DIR", str(tmp_path / "unused"))
+    select = selection.select_candidates
+
+    def three_candidates(*args, **kwargs) -> selection.SelectionResult:
+        result = select(*args, **kwargs)
+        candidate = result.candidates[0]
+        result.candidates.extend(
+            candidate.model_copy(update={"id": f"test-{number}"}) for number in (2, 3)
+        )
+        return result
+
+    def fake_render(spec: application.render.RenderSpec, target: Path) -> Path:
+        target.write_bytes(b"synthetic proof")
+        return target
+
+    monkeypatch.setattr(selection, "select_candidates", three_candidates)
+    monkeypatch.setattr(application.render, "render", fake_render)
+    args = ("auto", str(source), "--out", str(out), "--model", "m")
     assert run_cli(*args) == 0
     first = capsys.readouterr().out
-    files = sorted(p.name for p in out.glob("*") if p.is_file())
-    assert files
+    destination = out / "İçerik Çığ Şöleni"
+    folder = destination / ".klipper"
+    files = {
+        f"c{number}.{ext}" for number in (1, 2, 3) for ext in ("mp4", "srt", "json")
+    }
+    assert {path.name for path in destination.iterdir()} == files | {".klipper"}
+    project = store.open_project(folder)
+    assert not (tmp_path / "unused").exists()
     assert run_cli(*args) == 0
     second = capsys.readouterr().out
     assert "önbellekten" in second
     assert "zaten dışa aktarılmış" in second
-    assert sorted(p.name for p in out.glob("*") if p.is_file()) == files
-    assert [p.name for p in (out / "projeler").iterdir()] == [recording.stem]
-    video = next(name for name in files if name.endswith(".mp4"))
-    assert video in first and video in second
+    assert {p.name for p in out.iterdir() if p.is_dir()} == {destination.name}
+    assert {path.name for path in destination.iterdir()} == files | {".klipper"}
+    resumed = store.open_project(folder)
+    assert resumed.project_id == project.project_id
+    assert resumed.exports == project.exports
+    assert all(
+        f"c{number}.mp4" in first and f"c{number}.mp4" in second for number in (1, 2, 3)
+    )
     assert run_cli(*args, "--fresh") == 0
-    assert len(list((out / "projeler").iterdir())) == 2
+    fresh = out / "İçerik Çığ Şöleni (2)"
+    assert {path.name for path in fresh.iterdir()} == files | {".klipper"}
+    assert store.open_project(fresh / ".klipper").project_id != project.project_id
 
 
 def test_auto_interrupted_resumes_remaining(
@@ -348,13 +418,13 @@ def test_auto_interrupted_resumes_remaining(
     monkeypatch.setattr(application, "export", flaky)
     assert run_cli(*args) == 130
     assert "kaldığı yerden" in capsys.readouterr().err
-    assert not list(out.glob("*.mp4"))
+    assert not list(out.glob("*/*.mp4"))
     monkeypatch.setattr(application, "export", original)
     assert run_cli(*args) == 0
     report = capsys.readouterr().out
     assert "önbellekten" in report
-    assert len(list(out.glob("*.mp4"))) == 1
-    assert [p.name for p in (out / "projeler").iterdir()] == [recording.stem]
+    assert list(out.glob("*/*.mp4")) == [out / recording.stem / "c1.mp4"]
+    assert [p.name for p in out.iterdir() if p.is_dir()] == [recording.stem]
 
 
 def test_suggest_without_transcript_fails_and_silent_init_is_rejected(
@@ -388,8 +458,8 @@ def test_suggest_without_transcript_fails_and_silent_init_is_rejected(
         ],
         check=True,
     )
-    assert run_cli("init", str(silent)) == 1
+    assert run_cli("init", str(silent), "--out", str(tmp_path / "out")) == 1
     assert "sessiz" in capsys.readouterr().err
-    assert run_cli("init", str(recording)) == 0
+    assert run_cli("init", str(recording), "--out", str(tmp_path / "out")) == 0
     folder = capsys.readouterr().out.strip()
     assert run_cli("suggest", folder) == 1

@@ -26,7 +26,15 @@ uv run hf download mlx-community/whisper-large-v3-turbo   # bir kez, ~1,5 GB, in
 uv run klipper auto ~/Desktop/video.mp4
 ```
 
-Klipler, SRT dosyaları ve JSON makbuzları `~/Movies/Klipper` altına yazılır (`--out` ile değişir).
+Her kaydın klipleri ve ek dosyaları, deponun içindeki `çıktılar/<video adı>/`
+klasörüne `c1.mp4`, `c1.srt`, `c1.json` gibi adlarla yazılır. Klasör adında
+Türkçe harfler ve boşluklar korunur, uzantı ve dosya adında kullanılamayan
+karakterler çıkarılır. Proje dosyaları, döküm, önbellek ve provalar bu
+klasörün içindeki gizli `.klipper/` dizininde tutulur.
+Aynı kayıt yeniden verildiğinde mevcut proje sürdürülür. `--fresh` ile
+`<video adı> (2)/` gibi yeni bir klasör açılır. Çıktı kökünü `--out` veya
+`KLIPPER_OUTPUT_DIR` ile değiştirebilirsiniz. Depo bulunamazsa varsayılan
+`~/Movies/Klipper` olur.
 Adım adım anlatım için [docs/kullanim.md](docs/kullanim.md) dosyasına bakın.
 
 ## Neden Klipper?
@@ -100,8 +108,8 @@ uv run klipper export /path/to/project
 ```
 
 Yalnızca son tam 1080×1920 prova onaylanabilir. Dışa aktarma, MP4, sıfırdan
-başlayan SRT ve JSON makbuzunu `~/Movies/Klipper` veya `--output-dir PATH`
-altına yazar.
+başlayan SRT ve JSON makbuzunu video klasöründe `.klipper/` yanına yazar.
+`--output-dir PATH` ile üç dosyayı doğrudan başka bir klasöre yazabilirsiniz.
 
 ## Lisans
 

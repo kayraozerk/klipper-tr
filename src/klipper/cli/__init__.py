@@ -103,7 +103,7 @@ def main() -> int:
                 "-o",
                 "--output-dir",
                 type=Path,
-                help="Folder for the MP4, SRT and JSON files (default: ~/Movies/Klipper)",
+                help="Folder for the MP4, SRT and JSON files (default: the recording's output folder)",
             )
     session.add_commands(subcommands)
     args = parser.parse_args()

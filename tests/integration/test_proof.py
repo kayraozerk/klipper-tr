@@ -3,7 +3,6 @@
 import hashlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -14,6 +13,7 @@ import pytest
 from PIL import Image
 
 from klipper import application, asr, store
+from klipper.application import layout
 from klipper.cli import main
 from klipper.domain import (
     Candidate,
@@ -193,8 +193,7 @@ def test_cli_export(
     result = run("export", "-o", str(folder))
     video = Path(result["path"])
     _visible(video, 0.4)
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}_[^_]+_c\d+", video.stem)
-    assert video.stem.endswith("_c1")
+    assert video.name == "c1.mp4"
     assert video.read_bytes() == Path(full["path"]).read_bytes()
     assert (
         hashlib.sha256(video.read_bytes()).hexdigest()
@@ -267,12 +266,14 @@ def test_preview_preserves_approval_but_new_full_proof_clears_it(
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("HOME", str(folder))
+    monkeypatch.delenv("KLIPPER_OUTPUT_DIR", raising=False)
+    monkeypatch.setattr(layout, "_CODE_DIRECTORY", folder)
     full = application.proof(folder)
     application.approve(folder, full.revision)
     preview = application.proof(folder, quick=True)
     assert preview.render_key == full.render_key
     result = application.export(folder)
-    assert Path(result.path).parent == folder / "Movies" / "Klipper"
+    assert Path(result.path) == folder / "Movies" / "Klipper" / "synthetic" / "c1.mp4"
     assert result.sha256 == full.sha256
 
     replacement = application.proof(folder)

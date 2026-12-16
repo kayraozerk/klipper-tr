@@ -85,7 +85,7 @@ def _permissions(parser: argparse.ArgumentParser, *, use: bool) -> None:
 def add_commands(subcommands: argparse._SubParsersAction) -> None:
     """Register the project workflow commands."""
     init = subcommands.add_parser(
-        "init", help="Create a project beside a local recording"
+        "init", help="Create or resume a project in the recording's output folder"
     )
     init.add_argument("source", type=Path, help="Local recording to edit")
     init.add_argument(
@@ -146,17 +146,17 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         "auto", help="Transcribe, select and export clips offline"
     )
     auto.add_argument("source", type=Path, help="Local recording to clip")
-    auto.add_argument(
-        "--out",
-        type=Path,
-        default=Path("~/Movies/Klipper"),
-        help="Output folder (default: ~/Movies/Klipper)",
-    )
-    auto.add_argument(
-        "--fresh",
-        action="store_true",
-        help="Start a new project instead of resuming one for the same recording",
-    )
+    for parser in (init, auto):
+        parser.add_argument(
+            "--out",
+            type=Path,
+            help="Output root (default: KLIPPER_OUTPUT_DIR, checkout çıktılar/, or ~/Movies/Klipper)",
+        )
+        parser.add_argument(
+            "--fresh",
+            action="store_true",
+            help="Create a numbered output folder for a new project",
+        )
     auto.add_argument(
         "--max",
         type=int,
@@ -249,17 +249,12 @@ def _transcribe(folder: Path, model: str) -> None:
 
 
 def _auto(args: argparse.Namespace) -> int:
-    output = args.out.expanduser().absolute()
     print("Proje hazırlanıyor…", flush=True)
-    projects = output / "projeler"
-    folder = None if args.fresh else session.find_project(projects, args.source)
-    if folder is None:
-        folder = session.initialize(
-            args.source, _permission(args), projects_dir=projects
-        )
-        print(f"Proje: {folder}", flush=True)
-    else:
-        print(f"Proje (devam ediliyor): {folder}", flush=True)
+    folder = session.initialize(
+        args.source, _permission(args), output_dir=args.out, fresh=args.fresh
+    )
+    output = folder.parent
+    print(f"Proje: {folder}", flush=True)
     try:
         _transcribe(folder, args.model)
     except store.ImmutableTranscriptError as exc:
@@ -282,7 +277,7 @@ def _auto(args: argparse.Namespace) -> int:
         )
         try:
             project = session.select_edit(folder, candidate)
-            done = _exported(folder, project)
+            done = _exported(folder, project, index)
             if done is not None:
                 print(f"Aday {index}: zaten dışa aktarılmış, atlanıyor.", flush=True)
                 rows.append((*_auto_row(index, candidate), done.name))
@@ -291,7 +286,7 @@ def _auto(args: argparse.Namespace) -> int:
             if proof.revision != project.revision:
                 raise ValueError("Project changed before proof rendering.")
             application.approve(folder, proof.revision, mode="auto")
-            exported = application.export(folder, output)
+            exported = application.export(folder)
         except _ERRORS as exc:
             failed = True
             print(f"Aday {index}: {_explain(exc)}", file=sys.stderr)
@@ -304,12 +299,20 @@ def _auto(args: argparse.Namespace) -> int:
     return int(failed)
 
 
-def _exported(folder: Path, project: Project) -> Path | None:
+def _exported(folder: Path, project: Project, index: int) -> Path | None:
     """Find a still-present export that matches the current edit's render recipe."""
     key = application.recipe.prepare(folder, project).render_key
     for record in reversed(project.exports):
-        if record.render_key == key and Path(record.path).is_file():
-            return Path(record.path)
+        path = Path(record.path)
+        if (
+            record.render_key == key
+            and path.parent == folder.parent
+            and (path.stem == f"c{index}" or path.stem.startswith(f"c{index}_"))
+            and all(
+                path.with_suffix(ext).is_file() for ext in (".mp4", ".srt", ".json")
+            )
+        ):
+            return path
     return None
 
 
@@ -319,7 +322,7 @@ def _bench(args: argparse.Namespace) -> int:
         folder = session.initialize(
             args.source,
             Permission(use=True, demo=False),
-            projects_dir=Path(temporary),
+            output_dir=Path(temporary),
         )
         _transcribe(folder, args.model)
         result = session.suggest(folder)
@@ -371,7 +374,15 @@ def run(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     if args.command == "init":
-        print(session.initialize(args.source, _permission(args), section=args.section))
+        print(
+            session.initialize(
+                args.source,
+                _permission(args),
+                section=args.section,
+                output_dir=args.out,
+                fresh=args.fresh,
+            )
+        )
         return 0
     if args.command == "auto":
         return _auto(args)

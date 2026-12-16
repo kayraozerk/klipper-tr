@@ -26,7 +26,14 @@ uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs
 uv run klipper auto ~/Desktop/video.mp4
 ```
 
-Clips, SRT files and JSON receipts go to `~/Movies/Klipper` (use `--out` to change it).
+Klipper puts each recording's clips and sidecars in `çıktılar/<video name>/`
+in the checkout, using `c1.mp4`, `c1.srt`, `c1.json` and so on. The folder
+keeps the source filename's Turkish letters and spaces and drops the extension
+and unsafe characters. Project files, transcripts, caches and proofs live
+under `.klipper/` inside the video's folder.
+Rerunning the same recording resumes its project. Use `--fresh` to start a
+new one in `<video name> (2)/`. The root can be set with `--out` or
+`KLIPPER_OUTPUT_DIR`. Without a checkout, it defaults to `~/Movies/Klipper`.
 A step-by-step guide in Turkish is in [docs/kullanim.md](docs/kullanim.md).
 
 ## Why Klipper?
@@ -115,7 +122,8 @@ uv run klipper export /path/to/project
 Only the latest full 1080×1920 proof can be approved. A new full proof clears
 approval, while a 540×960 preview leaves it intact. Export checks the proof
 and copy against the recorded SHA-256. It writes an MP4, clip-relative SRT
-and JSON receipt under `~/Movies/Klipper` or `--output-dir PATH`. If any name
+and JSON receipt in the recording's folder next to `.klipper/`. Use
+`--output-dir PATH` to write the three files directly to another folder. If any name
 is taken, the entire set gets the same numeric suffix, starting at `_2`.
 
 Set `KLIPPER_INTERVIEW` to the local 147-second Turkish interview to run

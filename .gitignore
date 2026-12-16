@@ -24,6 +24,7 @@ logs/
 *.klipper/
 projeler/
 /exports/
+/çıktılar/
 /cache/
 /project.json
 /transcript.json

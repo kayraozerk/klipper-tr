@@ -48,15 +48,17 @@ uv run klipper auto ~/Desktop/video.mp4
 
 Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anları önerir ve her biri için altyazılı klip üretir. Aynı bilgisayarda, internet olmadan çalışır. Kısa bir röportaj birkaç on saniye sürer; uzun kayıtlar daha uzun sürer. İkinci kez çalıştırırsanız önbellek sayesinde birkaç saniyede biter.
 
-**Çıktılar nereye gider?** Varsayılan çıktı klasörü `~/Movies/Klipper` yani Film klasörünüzdeki `Klipper` klasörüdür. Başka bir yer için `--out` kullanın. Proje çalışma dosyaları bunun altındaki `projeler` klasöründe tutulur (`~/Movies/Klipper/projeler`).
+**Çıktılar nereye gider?** Varsayılan çıktı kökü deponun içindeki `çıktılar/` klasörüdür. Örneğin `Şehir Röportajı.mp4` için `çıktılar/Şehir Röportajı/` açılır. Türkçe harfler ve boşluklar korunur. Uzantı ile dosya adında kullanılamayan karakterler çıkarılır. `project.json`, döküm, önbellek ve provalar video klasörünün içindeki gizli `.klipper/` dizininde tutulur. Çıktı kökünü `--out` veya `KLIPPER_OUTPUT_DIR` ile ayarlayabilirsiniz. Depo bulunamazsa varsayılan `~/Movies/Klipper` olur.
 
-Her klip için üç dosya oluşur. Dosya adı `<tarih>_<kayıt adı>_c<sıra>` biçimindedir, örneğin `2026-12-16_video_c1`:
+Her klip için üç dosya oluşur. İlk klibin dosyaları `c1.mp4`, `c1.srt` ve `c1.json` adını alır. Sonraki klipler `c2` ve `c3` ile başlar.
 
 - `.mp4`: altyazılı, 1080×1920 dikey klip. Sesi -14 LUFS'a normalleştirilmiştir.
 - `.srt`: klibin altyazı dosyası. Zamanlar sıfırdan başlar; başka bir programda altyazıyı düzenlemek veya yüklemek için kullanılır.
 - `.json`: makbuz. Kaynak kaydın izi, kullanılan aralık, model ve onay türü (`"approval": "auto"`) burada yazar.
 
-Aynı ad doluysa dosya adlarının sonuna `_2`, `_3` eklenir; mevcut dosyaların üzerine yazılmaz.
+Aynı kaydı tekrar verdiğinizde mevcut proje ve tamamlanmış klipler kullanılır. `--fresh` önceki çalışmayı korur ve `Şehir Röportajı (2)/` gibi yeni bir klasör açar. Elle tekrar dışa aktarmada aynı ad doluysa dosya adlarına `_2`, `_3` gibi ekler gelir.
+
+0.3.0'dan kalan bir projeyi sürdürmek için önceki çıktı kökünü seçin, örneğin `--out ~/Movies/Klipper`. Klipper, o kökün `projeler/` dizinindeki çalışma dosyalarını yeni video klasörüne kopyalar ve klipleri yeni adlarıyla dışa aktarır.
 
 ## 6. Özet tabloyu okuma
 
@@ -64,7 +66,7 @@ Aynı ad doluysa dosya adlarının sonuna `_2`, `_3` eklenir; mevcut dosyaların
 
 ```text
 Aday  Zaman                         Puan  Uyarılar     Çıktı
-1     00:00:12.000–00:00:58.000     14    olumsuzluk×1  2026-12-16_video_c1.mp4
+1     00:00:12.000–00:00:58.000     14    olumsuzluk×1  c1.mp4
 ```
 
 - **Aday**: önerilen klibin sırası. En iyi öneri 1'dir.
@@ -85,8 +87,8 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 | Seçenek | Ne yapar |
 | --- | --- |
 | `--max 1` | En fazla kaç klip üretileceğini belirler (1, 2 veya 3; varsayılan 3). |
-| `--out ~/Desktop/klipler` | Çıktıları başka bir klasöre yazar. |
-| `--fresh` | Aynı kayıt için var olan projeyi kullanmak yerine baştan yeni proje başlatır. |
+| `--out ~/Desktop/klipler` | Video klasörlerini bu kökün altında açar. |
+| `--fresh` | Aynı kayıt için numaralı bir klasörde yeni proje başlatır. |
 | `--model mlx-community/whisper-small-mlx` | Başka bir Hugging Face modeli kullanır (varsayılan: `mlx-community/whisper-large-v3-turbo`). Küçük (small) modeller hızlıdır ama sayılarda ve adlarda daha çok hata yapar. Modeli önce 3. bölümdeki gibi indirmeniz gerekir. |
 | `--no-use-permission` | Kaydın sahibinin bu klibin kullanımına izin vermediğini işaretler (varsayılan: izin var). |
 | `--demo-permission` | Klibin tanıtımlarda kullanılmasına izin verildiğini işaretler (varsayılan: hayır). |
@@ -98,28 +100,28 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 Adım adım ve kendiniz onaylayarak ilerlemek isterseniz:
 
 ```sh
-# 1. Proje oluştur (kaydın yanında VIDEO.klipper klasörü açılır)
+# 1. Proje oluştur (çıktılar/video/.klipper klasörü açılır)
 uv run klipper init ~/Desktop/video.mp4 --use-permission
 # Kaydın yalnızca bir bölümü için: --section 10:00-25:00
 
 # 2. Konuşmayı yazıya dök
-uv run klipper transcribe ~/Desktop/video.klipper
+uv run klipper transcribe çıktılar/video/.klipper
 
 # 3. Adayları listele
-uv run klipper suggest ~/Desktop/video.klipper
+uv run klipper suggest çıktılar/video/.klipper
 
 # 4. Bir adayı önizle (aday kimliği veya satır numarası)
-uv run klipper review ~/Desktop/video.klipper 1
+uv run klipper review çıktılar/video/.klipper 1
 
 # 5. Prova üret: önce hızlı, sonra tam
-uv run klipper proof ~/Desktop/video.klipper --quick
-uv run klipper proof ~/Desktop/video.klipper
+uv run klipper proof çıktılar/video/.klipper --quick
+uv run klipper proof çıktılar/video/.klipper
 
 # 6. Tam provayı izleyin, sonra onaylayın (3 yerine proof'un bildirdiği revizyonu yazın)
-uv run klipper approve ~/Desktop/video.klipper --revision 3
+uv run klipper approve çıktılar/video/.klipper --revision 3
 
-# 7. Dışa aktar (isteğe bağlı: -o KLASÖR, varsayılan ~/Movies/Klipper)
-uv run klipper export ~/Desktop/video.klipper
+# 7. Dışa aktar (varsayılan çıktılar/video, isteğe bağlı -o KLASÖR)
+uv run klipper export çıktılar/video/.klipper
 ```
 
 `review` için `--include-question` (klibi görüşmecinin sorusundan başlatır), `--context SANİYE` (iki yandaki bağlam) ve `--at KONUM` (önizleme konumunu kaydeder) seçenekleri vardır. Yalnızca en son tam prova onaylanabilir.
@@ -127,7 +129,7 @@ uv run klipper export ~/Desktop/video.klipper
 Pilot ölçümü kaydetmek için (`olcum.csv` dosyasına satır ekler):
 
 ```sh
-uv run klipper measure ~/Desktop/video.klipper --used yes --edits 2 --active-min 6
+uv run klipper measure çıktılar/video/.klipper --used yes --edits 2 --active-min 6
 ```
 
 ## 9. Sorun giderme
