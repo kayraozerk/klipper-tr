@@ -99,3 +99,15 @@ def test_framing_shifts_the_caption_style() -> None:
     assert shifted.styled(style).altyazi.y_konum == pytest.approx(1249 / HEIGHT)
     text = " ".join(shifted.warnings())
     assert "fit" in text and "yukarı" in text
+
+
+def test_snap_keeps_edges_and_a_minimum_size() -> None:
+    left = rect(0, 0, 0.3164, 1)
+    assert framing.snap(left, 320, 180)[:2] == (0, 0)
+    right = rect(1 - 0.3164, 0, 0.3164, 1)
+    x, _, w, _ = framing.snap(right, 320, 180)
+    assert x + w == 320
+    tiny = framing.snap(rect(0.5, 0.5, 0.01, 0.01), 1920, 1080)
+    assert tiny[2] == framing.MIN_CROP_WIDTH and tiny[3] == 114
+    small = framing.snapped(rect(0.45, 0.45, 0.05, 0.1), 160, 90)
+    framing.check_crop(small, 160, 90)  # still 9:16 within tolerance

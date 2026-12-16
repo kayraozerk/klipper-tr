@@ -46,7 +46,7 @@ from klipper.media import MediaError
 from . import strings as tr
 from .forms import choose_path
 from .player import Player, clock
-from .review import fill_templates, media_format
+from .review import fill_templates, media_format, proof_ok
 from .theme import button, label
 
 _CONTEXT_MS = 30_000
@@ -138,6 +138,12 @@ def rect_text(rect: Rect) -> str:
     return f"{min(x, 1 - w):.6f},{min(y, 1 - h):.6f},{w:.6f},{h:.6f}"
 
 
+def snap_crop(rect: NormalizedRect, width: int, height: int) -> Rect:
+    """Round a crop exactly as the render does (framing.snap)."""
+    shown = snapped(rect, width, height)
+    return shown.x, shown.y, shown.width, shown.height
+
+
 def _contains(outer: Rect, inner: Rect) -> bool:
     e = 1e-6
     return (
@@ -196,22 +202,21 @@ class SourceView(QWidget):
         )
 
     def resize_crop(self, factor: float) -> None:
-        """Scale the crop around its centre, keeping 9:16 and the frame bounds."""
+        """Scale the crop around its centre on the render's even-pixel grid."""
         if self.crop is None:
             return
         x, y, w, h = self.crop
         width, height = self.source
-        new_h = min(1.0, max(0.1, h * factor))
-        new_w = new_h * height * 9 / 16 / width
-        if new_w > 1:
-            new_w, new_h = 1.0, width * 16 / 9 / height
+        new_h = min(1.0, h * factor)
+        new_w = min(1.0, new_h * height * 9 / 16 / width)
         cx, cy = x + w / 2, y + h / 2
-        self.crop = (
-            min(1 - new_w, max(0.0, cx - new_w / 2)),
-            min(1 - new_h, max(0.0, cy - new_h / 2)),
-            new_w,
-            new_h,
+        rect = NormalizedRect(
+            x=min(1 - new_w, max(0.0, cx - new_w / 2)),
+            y=min(1 - new_h, max(0.0, cy - new_h / 2)),
+            width=new_w,
+            height=new_h,
         )
+        self.crop = snap_crop(rect, width, height)
         self.update()
         self.changed.emit()
 
@@ -308,8 +313,9 @@ class Frame(QWidget):
         self.regions: list[Rect] = []
         self.fallback = False
 
-    def show_source(self, width: int, height: int, rotation: int, anchor: int) -> None:
-        self.source = (height, width) if rotation % 180 else (width, height)
+    def show_source(self, width: int, height: int, anchor: int) -> None:
+        """Use the display size (square pixels, autorotated) the render uses."""
+        self.source = (width, height)
         self.anchor = anchor
         self.update()
 
@@ -339,10 +345,12 @@ class Frame(QWidget):
         painter.fillRect(box(0, 0, WIDTH, HEIGHT), QColor("#000000"))
         width, high = self.source
         cx, cy, cw, ch = self.crop or (0.0, 0.0, 1.0, 1.0)
-        shown_w, shown_h = width * cw, high * ch
-        fit = min(WIDTH / shown_w, HEIGHT / shown_h)
-        w, h = shown_w * fit, shown_h * fit
-        target = box((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
+        if self.crop is not None:
+            target = box(0, 0, WIDTH, HEIGHT)  # the render scales a crop to fill
+        else:
+            fit = min(WIDTH / width, HEIGHT / high)
+            w, h = width * fit, high * fit
+            target = box((WIDTH - w) / 2, (HEIGHT - h) / 2, w, h)
         if self.pixmap is not None:
             pw, ph = self.pixmap.width(), self.pixmap.height()
             painter.drawPixmap(
@@ -395,6 +403,7 @@ class Editor(QWidget):
         self.folder: Path | None = None
         self.candidate_id = ""
         self.state: editing.State | None = None
+        self.stale = False
         self.edits = 0
         self.opened = time.monotonic()
         layout = QVBoxLayout(self)
@@ -627,8 +636,12 @@ class Editor(QWidget):
             )
         )
         self.revision.setText(tr.REVISION.format(project.revision))
-        self.badge.setText(tr.APPROVED if state.approved else tr.APPROVAL)
-        self.export.setEnabled(state.approved)
+        self.stale = state.approved and not proof_ok(self.folder, project.revision)
+        approved = state.approved and not self.stale
+        self.badge.setText(
+            tr.REPROOF if self.stale else (tr.APPROVED if approved else tr.APPROVAL)
+        )
+        self.export.setEnabled(approved)
         self.format.setText(media_format(edit.style_id))
         self.start_label.setText(tr.START_AT.format(precise(edit.range.start_ms)))
         self.end_label.setText(tr.END_AT.format(precise(edit.range.end_ms)))
@@ -676,10 +689,8 @@ class Editor(QWidget):
     def refresh_framing(self) -> None:
         """Load the saved framing and a source still into the Kadraj tab."""
         state = self.state
-        edit, source, framing = state.edit, state.project.source, state.framing
-        self.frame.show_source(
-            source.width, source.height, source.rotation_deg, framing.anchor_y
-        )
+        edit, framing = state.edit, state.framing
+        self.frame.show_source(*framing.source_size, framing.anchor_y)
         middle = (edit.range.start_ms + edit.range.end_ms) // 2
         try:
             still = source_still(self.folder, state.project, middle)
@@ -711,8 +722,7 @@ class Editor(QWidget):
             x, y, w, h = view.crop
             w, h = min(w, 1.0), min(h, 1.0)
             shown = NormalizedRect(x=min(x, 1 - w), y=min(y, 1 - h), width=w, height=h)
-            rect = snapped(shown, *view.source)
-            view.crop = (rect.x, rect.y, rect.width, rect.height)
+            view.crop = snap_crop(shown, *view.source)
         crop = view.crop if self.layout_box.currentData() == "crop" else None
         self.frame.show_framing(view.pixmap, crop, list(view.regions))
         self.region_count.setText(tr.REGIONS.format(len(view.regions)))
@@ -909,7 +919,7 @@ class Editor(QWidget):
                 self.message.emit(tr.TEMPLATE_CHANGED)
                 self.edit("--style", key)
                 return
-            if not self.state.approved:
+            if not self.state.approved or self.stale:
                 error.setText(tr.EXPORT_NEEDS_APPROVAL)
                 return
             dialog.accept()

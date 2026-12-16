@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from klipper import application
 from klipper.captions import load_style
 from klipper.captions.style import available_styles
 from klipper.domain import Candidate, Project, Range
@@ -23,6 +24,21 @@ from . import strings as tr
 from .home import title
 from .player import Player, Timeline, clock
 from .theme import button, label
+
+_PROOFS: dict[tuple, bool] = {}
+
+
+def proof_ok(folder: Path, revision: int) -> bool:
+    """Cache whether the approved proof still matches the current render recipe."""
+    manifest = folder / "cache" / "proofs" / "full.json"
+    try:
+        stamp = manifest.stat().st_mtime_ns
+    except OSError:
+        return False
+    key = (str(folder), revision, stamp)
+    if key not in _PROOFS:
+        _PROOFS[key] = application.proof_current(folder)
+    return _PROOFS[key]
 
 
 def fill_templates(box: QComboBox, current: str | None = None) -> None:
@@ -242,7 +258,11 @@ class Review(QWidget):
             and edit.approved_revision == self.project.revision
             and edit.style_id == self.style_box.currentData()
         )
-        self.badge.setText(tr.APPROVED if approved else tr.APPROVAL)
+        stale = approved and not proof_ok(self.folder, self.project.revision)
+        approved = approved and not stale
+        self.badge.setText(
+            tr.REPROOF if stale else (tr.APPROVED if approved else tr.APPROVAL)
+        )
         self.export.setEnabled(approved and not rejected)
 
     def toggle_reject(self) -> None:

@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from klipper import captions, render, store
 from klipper.domain import SHA256, Export, Project
+from klipper.media import MediaError
 
 from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import Recipe, digest, prepare
@@ -70,6 +71,25 @@ def proof(
                 store.save_project(folder, current)
             store.atomic_write_json(manifest, artifact)
         return artifact
+
+
+def proof_current(folder: Path) -> bool:
+    """Report whether the saved full proof still matches the current recipe.
+
+    An approval made before a recipe change (e.g. a new loudness method) keeps
+    its revision but needs a new full proof. The source file is not hashed.
+    """
+    folder = folder.absolute()
+    manifest = _manifest(folder)
+    try:
+        artifact = Proof.model_validate_json(manifest.read_bytes())
+        project = store.open_project(folder)
+        if artifact.quick or artifact.revision != project.revision:
+            return False
+        key = prepare(folder, project, verify_source=False).render_key
+    except (OSError, ValueError, RuntimeError, MediaError):
+        return False
+    return key == artifact.render_key
 
 
 def _verified(folder: Path, project: Project) -> tuple[Proof, Recipe]:

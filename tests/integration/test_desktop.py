@@ -660,6 +660,18 @@ def test_editor_framing(
     revision = editor.state.project.revision
     assert editor.state.approved
 
+    # An approval whose proof no longer matches the render recipe is not shown
+    # as approved (e.g. a proof made before the loudness change).
+    manifest = folder / "cache" / "proofs" / "full.json"
+    saved = manifest.read_bytes()
+    data = json.loads(saved)
+    manifest.write_text(json.dumps({**data, "render_key": "0" * 64}))
+    editor.reload()
+    assert editor.badge.text() == tr.REPROOF and not editor.export.isEnabled()
+    manifest.write_bytes(saved)
+    editor.reload()
+    assert editor.badge.text() == tr.APPROVED
+
     editor.layout_box.setCurrentIndex(editor.layout_box.findData("crop"))
     editor.choose_layout()
     wait_job(qtbot, window)
@@ -703,3 +715,38 @@ def test_editor_framing(
     assert editor.state.edit.layout == "fit" and editor.state.edit.crop_rect is None
     assert Path("asr-calls").read_text() == calls
     assert (folder / "transcript.json").read_bytes() == transcript
+
+
+@pytest.mark.parametrize("steps", [6, 40])
+def test_wheel_crop_is_always_savable(qtbot: QtBot, steps: int) -> None:
+    """Shrinking with the wheel keeps the render's even-pixel 9:16 rectangle."""
+    from klipper.application import framing
+    from klipper.desktop.editor import SourceView, rect_text, snap_crop
+    from klipper.domain import NormalizedRect
+
+    view = SourceView()
+    qtbot.addWidget(view)
+    view.source = (160, 90)
+    view.crop = snap_crop(framing.default_crop(160, 90), 160, 90)
+    for _ in range(steps):
+        view.resize_crop(1 / 1.05)
+    x, y, w, h = (float(v) for v in rect_text(view.crop).split(","))
+    sent = NormalizedRect(x=x, y=y, width=w, height=h)
+    framing.check_crop(sent, 160, 90)
+    assert framing.snap(sent, 160, 90)[2] >= 50  # the minimum on a 90 px frame
+
+
+def test_preview_uses_display_size(qtbot: QtBot) -> None:
+    """A 720x576 SAR 2:1 crop fills the 9:16 preview like the render."""
+    from klipper.application import framing
+    from klipper.desktop.editor import Frame, snap_crop
+
+    frame = Frame()
+    qtbot.addWidget(frame)
+    frame.resize(180, 320)
+    frame.show_source(1440, 576, 1382)
+    crop = snap_crop(framing.default_crop(1440, 576), 1440, 576)
+    frame.show_framing(None, crop, [])
+    image = frame.grab().toImage()
+    for point in ((3, 3), (176, 3), (3, 300), (176, 300)):
+        assert image.pixelColor(*point).name() == "#36557a"

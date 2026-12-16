@@ -7,6 +7,7 @@ import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Literal
+from unicodedata import normalize
 
 from ..domain import Range
 from ._probe import _positive_fraction, _probe_json, _rotation
@@ -88,7 +89,10 @@ class RenderSpec:
             del payload["target_lufs"]
         else:
             payload["normalization"] = f"loudnorm-2pass-checked-v2:TP={TRUE_PEAK}"
-        payload["source"] = str(self.source)
+        # macOS may hand the same path to another process in decomposed form.
+        payload["source"] = normalize("NFC", str(self.source))
+        if self.vf_extra is not None:
+            payload["vf_extra"] = normalize("NFC", self.vf_extra)
         payload["range"] = self.range.model_dump()
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()

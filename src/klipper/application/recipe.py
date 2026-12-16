@@ -82,7 +82,7 @@ class Recipe:
     framing: "framing_.Framing"
 
 
-def prepare(folder: Path, project: Project) -> Recipe:
+def prepare(folder: Path, project: Project, *, verify_source: bool = True) -> Recipe:
     """Resolve absolute project stream indices to render's per-type positions."""
     edit = project.edit
     if edit is None:
@@ -96,7 +96,8 @@ def prepare(folder: Path, project: Project) -> Recipe:
     if source.audio_index is None:
         raise ValueError("Select an audio stream first.")
     info = probe(path)
-    if digest(path) != project.source_sha256:
+    # Skipping the hash only serves a cheap key comparison, never a render.
+    if verify_source and digest(path) != project.source_sha256:
         raise ValueError("Source SHA-256 mismatch.")
     style = captions.load_style(edit.style_id)
     framing = framing_.resolve(folder, project, edit, style)

@@ -16,6 +16,7 @@ from klipper.media._frames import display as probe_display
 
 CROP_ASPECT = 9 / 16
 ASPECT_TOLERANCE = 0.02
+MIN_CROP_WIDTH = 64  # Display pixels; smaller crops are enlarged.
 MARGIN = 24  # Canvas pixels kept between captions and a lower third.
 _EPSILON = 1e-6
 _DETECTOR = "lower-third-v2"
@@ -65,22 +66,33 @@ def geometry(folder: Path, project: Project) -> Display:
         return _from_source(project.source)
 
 
+def _even_offset(value: float) -> int:
+    """Round a start coordinate to an even pixel; 0 stays 0."""
+    return max(0, 2 * round(value / 2))
+
+
 def snap(rect: NormalizedRect, width: int, height: int) -> tuple[int, int, int, int]:
     """Turn a crop into the exact even-pixel 9:16 rectangle FFmpeg will cut.
 
-    This is the single rounding step: protected-region checks, previews and the
-    render all use its result. The height is kept, the width follows 9:16 and
-    the centre stays put within the frame.
+    This is the single rounding step: protected-region checks, previews, the
+    desktop editor and the render all use its result. The height is kept, the
+    width follows 9:16 and the centre stays put within the frame. The width is
+    at least MIN_CROP_WIDTH pixels (or the whole frame), which also keeps the
+    even-pixel rounding well inside the 9:16 tolerance.
     """
     h = min(height, even(rect.height * height))
     w = even(h * CROP_ASPECT)
+    smallest = min(even(MIN_CROP_WIDTH), even(height * CROP_ASPECT), width)
+    if w < smallest:
+        w = smallest
+        h = min(height, even(w / CROP_ASPECT))
     if w > width:
         w = width
         h = min(height, even(w / CROP_ASPECT))
     centre_x = (rect.x + rect.width / 2) * width
     centre_y = (rect.y + rect.height / 2) * height
-    x = min(width - w, max(0, even(centre_x - w / 2)))
-    y = min(height - h, max(0, even(centre_y - h / 2)))
+    x = min(width - w, _even_offset(centre_x - w / 2))
+    y = min(height - h, _even_offset(centre_y - h / 2))
     return x, y, w, h
 
 

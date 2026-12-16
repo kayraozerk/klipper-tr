@@ -23,6 +23,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Caption templates: `--style` and the desktop template lists offer the bundled templates plus `*.yaml` files in the user template folder (`~/Library/Application Support/Klipper/sablonlar/`, `~/.config/klipper/sablonlar/` or `$KLIPPER_HOME/sablonlar/`); `--style path/to/file.yaml` is accepted too.
 - Hand-corrected captions that cover a protected region are flagged as well.
 - Desktop tool forms pass repeatable options (several `--protect` regions, separated by spaces).
+- The desktop approval badges show "Yeniden prova gerekli" and keep export disabled when the approved full proof no longer matches the current render recipe (for example a proof made before the loudness change).
+- The desktop crop editor uses the render's even-pixel 9:16 rounding, so every crop it draws can be saved; crops are at least 64 display pixels wide (or as wide as a short frame allows). The 9:16 preview uses the same display size as the render, including non-square-pixel sources.
 
 ### Changed
 
@@ -31,6 +33,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The fit padding color comes from the template's `renk.dolgu` (both bundled templates keep black).
 - Protected regions are stored in source coordinates and mapped to the 9:16 canvas for caption overlap warnings ("N altyazı korunan bölgeyi örtüyor").
 - NumPy is now a direct dependency.
+- Render keys compare file paths in Unicode NFC form, so a proof made by one process (e.g. the desktop's command runner, which may receive a decomposed `çıktılar` path on macOS) matches the same recipe in another.
+- A crop that starts at the left or top edge keeps x=0 / y=0.
 
 ### Upgrade notes
 
