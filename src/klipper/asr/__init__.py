@@ -86,7 +86,6 @@ class LanguageMismatchError(ValueError):
 LANGUAGE_OFFSETS_MS = (0, 30_000, 60_000)
 SLOT_MS = 30_000
 MIN_CONFIDENCE = 0.5
-TURKISH_CONFIDENCE = 0.8
 
 
 def _detect(
@@ -121,10 +120,10 @@ def _check_language(source: Path, track: int, section: Range, adapter: Adapter) 
     for language, probability in _detect(source, track, section, adapter):
         if probability >= MIN_CONFIDENCE:
             votes.setdefault(language, []).append(probability)
-    if not votes or max(votes.get("tr", [0.0])) >= TURKISH_CONFIDENCE:
+    if not votes or "tr" in votes:
         return
     language, probabilities = max(
-        votes.items(), key=lambda item: (len(item[1]), max(item[1]), item[0] == "tr")
+        votes.items(), key=lambda item: (len(item[1]), max(item[1]))
     )
     if language != "tr":
         raise LanguageMismatchError(

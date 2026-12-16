@@ -36,6 +36,8 @@ def classify(text: str) -> list[Sentence]:
         ("Altyazı M. K.", "boilerplate"),
         ("Because coffee contains neither fat nor cholesterol...", "english"),
         ("The point is that you need to rest.", "english"),
+        ("I do.", "english"),
+        ("It has to do so.", "english"),
     ],
 )
 def test_unreliable(text: str, reason: str) -> None:

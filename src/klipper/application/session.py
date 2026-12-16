@@ -75,14 +75,6 @@ def initialize(
             )
             if folder is not None:
                 return folder, True
-            folder = _find_untranscribed(
-                (path / PROJECT_FOLDER for path in directories),
-                fingerprint,
-                section,
-                audio_index,
-            )
-            if folder is not None:
-                return folder, True
             old_root = root / "projeler"
             if old_root.is_dir():
                 legacy = _find_project(
@@ -188,39 +180,6 @@ def _find_project(
             and project.source.section == expected
             and project.source.audio_index == audio_index
         ):
-            return folder
-    return None
-
-
-def _find_untranscribed(
-    folders: Iterable[Path],
-    fingerprint: str,
-    section: Range | None,
-    audio_index: int | None,
-) -> Path | None:
-    """Reuse a project that has no transcript yet, switching it to another track.
-
-    A run stopped by the language check leaves such a project behind. Nothing is
-    deleted; the next run with the right track simply continues in the same folder.
-    """
-    for folder in folders:
-        try:
-            project = store.open_project(folder)
-            if store.load_transcript(folder) is not None or project.exports:
-                continue
-        except (OSError, ValueError, RuntimeError):
-            continue
-        expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
-        if project.source_sha256 == fingerprint and project.source.section == expected:
-            source = project.source.model_copy(update={"audio_index": audio_index})
-            try:
-                store.save_project(
-                    folder,
-                    project.model_copy(update={"source": source}),
-                    expected=project,
-                )
-            except (OSError, RuntimeError):
-                continue
             return folder
     return None
 

@@ -13,12 +13,12 @@ _BOILERPLATE = re.compile(
     r"|(?:kanal[ıi]m[ıi]za |kanala )?abone olmayı unutmayın"
     r"|(?:çeviri ve )?altyazı m ?k)"
 )
-# Omit homographs common in Turkish: "her", "an", "on", "he", "as", "it", "am", "do", "so", "has".
+# Omit homographs common in Turkish: "her", "an", "on", "he", "as" and "it".
 _ENGLISH = frozenset(
     "the and or but because neither nor if of to for from with by "
     "that this these those its you your we our they their she "
-    "is are was were been have had does did will would could "
-    "not which what when where why how there here than then".split()
+    "is are was were am been have has had do does did will would could "
+    "not so which what when where why how there here than then".split()
 )
 _TURKISH = re.compile(
     r"[çğıöşü]|\b\w{2,}(?:lar|ler|dan|den|dir|dur|tir|tur|mek|mak|yor|yoruz|yorum|iniz|imiz|acak|ecek)\b"
