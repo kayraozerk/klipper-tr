@@ -209,6 +209,13 @@
           "title": "Cues",
           "type": "array"
         },
+        "hidden_cues": {
+          "items": {
+            "$ref": "#/$defs/Cue"
+          },
+          "title": "Hidden Cues",
+          "type": "array"
+        },
         "approved_revision": {
           "anyOf": [
             {

@@ -205,14 +205,19 @@ def suggest(folder: Path) -> selection.SelectionResult | None:
     return result
 
 
-def _with_edit(project: Project, candidate: Candidate, interval: Range) -> Project:
+def _with_edit(
+    project: Project, candidate: Candidate, interval: Range, folder: Path
+) -> Project:
     edit = project.edit
-    if (
-        edit is not None
-        and edit.candidate_id == candidate.id
-        and edit.range == interval
-    ):
-        return project.model_copy()
+    if edit is not None and edit.candidate_id == candidate.id:
+        if edit.range == interval:
+            return project.model_copy()
+        # Same clip, new range: keep corrections exactly as the edit view does.
+        from .editing import move_range
+
+        return project.model_copy(
+            update={"edit": move_range(folder, project, edit, interval)}
+        )
     return project.model_copy(
         update={
             "edit": Edit(
@@ -232,7 +237,7 @@ def select_edit(folder: Path, candidate: Candidate) -> Project:
     before = store.open_project(folder)
     if candidate not in before.candidates:
         raise ValueError("The candidate changed. Run suggest again.")
-    project = _with_edit(before, candidate, candidate.range)
+    project = _with_edit(before, candidate, candidate.range, folder)
     project.ui_state = UIState(
         candidate_id=candidate.id, position_ms=candidate.range.start_ms
     )
@@ -254,6 +259,24 @@ def _candidate(project: Project, reference: str | None) -> Candidate:
     )
 
 
+STALE = "Proje başka yerde değişti, yeniden yükleyin."
+
+
+def ensure_current(
+    project: Project, reference: str | None, revision: int | None
+) -> None:
+    """Reject a command aimed at a candidate or revision no longer on disk."""
+    if revision is not None and project.revision != revision:
+        raise ValueError(STALE)
+    if reference is not None:
+        try:
+            candidate = _candidate(project, reference)
+        except ValueError as exc:
+            raise ValueError(STALE) from exc
+        if project.edit is None or project.edit.candidate_id != candidate.id:
+            raise ValueError(STALE)
+
+
 @dataclass(frozen=True)
 class Review:
     """Context preview with both source and preview-relative playhead positions."""
@@ -263,6 +286,7 @@ class Review:
     interval: Range
     context: Range
     position_ms: int
+    revision: int = 0
 
 
 def review(
@@ -274,9 +298,12 @@ def review(
     position_ms: int | None = None,
     select_only: bool = False,
     style: str | None = None,
+    expected_revision: int | None = None,
 ) -> Review:
     """Render a context clip and persist its selected source position."""
     before = store.open_project(folder)
+    if expected_revision is not None and before.revision != expected_revision:
+        raise ValueError(STALE)
     candidate = _candidate(before, reference)
     state = before.ui_state
     if state is not None and state.candidate_id != candidate.id:
@@ -313,7 +340,7 @@ def review(
     elif not context.start_ms <= position_ms < context.end_ms:
         raise ValueError("Resume position must be inside the context preview.")
 
-    project = _with_edit(before, candidate, interval)
+    project = _with_edit(before, candidate, interval, folder)
     project.ui_state = UIState(
         candidate_id=candidate.id,
         position_ms=position_ms,
@@ -324,8 +351,8 @@ def review(
         project.edit = project.edit.model_copy(update={"style_id": style})
     video = folder / source.path
     if select_only:
-        store.save_project(folder, project, expected=before)
-        return Review(video, candidate, interval, context, position_ms)
+        saved = store.save_project(folder, project, expected=before)
+        return Review(video, candidate, interval, context, position_ms, saved.revision)
     info = probe(video)
     if source.audio_index is None:
         raise MediaError("The project has no selected audio stream.")
@@ -343,11 +370,11 @@ def review(
         preset="ultrafast",
     )
     try:
-        store.save_project(folder, project, expected=before)
+        saved = store.save_project(folder, project, expected=before)
     except (OSError, ValueError, RuntimeError):
         path.unlink(missing_ok=True)
         raise
-    return Review(path, candidate, interval, context, position_ms)
+    return Review(path, candidate, interval, context, position_ms, saved.revision)
 
 
 def measure(

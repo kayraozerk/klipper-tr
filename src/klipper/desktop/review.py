@@ -2,24 +2,35 @@
 
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QUrl, Signal
+from PySide6.QtCore import QSettings, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QHBoxLayout,
+    QListView,
     QListWidget,
     QPlainTextEdit,
     QVBoxLayout,
     QWidget,
 )
 
+from klipper.captions import load_style
 from klipper.domain import Candidate, Project, Range
 
 from . import strings as tr
 from .home import title
 from .player import Player, Timeline, clock
 from .theme import button, label
+
+
+def media_format(style_id: str | None) -> str:
+    """Show the template's real loudness target instead of a fixed claim."""
+    try:
+        lufs = load_style(style_id or "reels").ses.lufs
+    except (OSError, ValueError):
+        return tr.FORMAT.format("?")
+    return tr.FORMAT.format(f"{lufs:g}".replace("-", "−"))
 
 
 class Review(QWidget):
@@ -52,6 +63,9 @@ class Review(QWidget):
         left.addWidget(label(tr.REVIEW, "quiet"))
         self.items = QListWidget()
         self.items.setWordWrap(True)
+        # Wrapped rows follow the list width, so a horizontal bar is never useful.
+        self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.items.setResizeMode(QListView.ResizeMode.Adjust)
         self.items.currentRowChanged.connect(self.select)
         self.items.itemClicked.connect(self.replay)
         left.addWidget(self.items)
@@ -82,11 +96,14 @@ class Review(QWidget):
         right.addWidget(self.style_box)
         self.badge = label("", "alert")
         right.addWidget(self.badge)
-        right.addWidget(label(tr.FORMAT, "quiet"))
+        self.format = label(media_format("reels"), "quiet")
+        right.addWidget(self.format)
         actions = QHBoxLayout()
         self.proof = button(tr.PROOF, lambda: self.command.emit("proof"))
         self.approve = button(tr.APPROVE, lambda: self.command.emit("approve"))
+        self.edit = button(tr.EDIT, lambda: self.command.emit("edit"))
         actions.addWidget(self.proof)
+        actions.addWidget(self.edit)
         actions.addWidget(self.approve)
         right.addLayout(actions)
         self.export = button(tr.EXPORT, lambda: self.command.emit("export"), "primary")
@@ -193,7 +210,14 @@ class Review(QWidget):
         rejected = bool(c and self.settings.value(self._key(c), False, type=bool))
         self.reject.setEnabled(bool(c))
         self.reject.setText(tr.RESTORE if rejected else tr.REJECT)
-        for widget in (self.question, self.proof, self.approve, self.style_box):
+        self.format.setText(media_format(self.style_box.currentData()))
+        for widget in (
+            self.question,
+            self.proof,
+            self.edit,
+            self.approve,
+            self.style_box,
+        ):
             widget.setEnabled(bool(c) and not rejected)
         for widget in (self.before, self.after):
             widget.setEnabled(bool(c))
@@ -243,6 +267,10 @@ class Review(QWidget):
             else "--no-include-question",
             "--style",
             self.style_box.currentData(),
+            # Pin the selection to the revision on screen; later steps follow it.
+            "--expect-revision",
+            str(self.project.revision),
+            "--json-progress",
         ]
 
 

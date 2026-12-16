@@ -16,6 +16,7 @@ from klipper.domain import SHA256, Export, Project
 
 from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import Recipe, digest, prepare
+from .session import ensure_current
 
 
 class Proof(BaseModel):
@@ -34,11 +35,18 @@ def _manifest(folder: Path) -> Path:
     return folder / "cache" / "proofs" / "full.json"
 
 
-def proof(folder: Path, *, quick: bool = False) -> Proof:
+def proof(
+    folder: Path,
+    *,
+    quick: bool = False,
+    candidate: str | None = None,
+    expected_revision: int | None = None,
+) -> Proof:
     """Render a preview or a full proof without granting approval."""
     folder = folder.absolute()
     with store.file_lock(folder / ".proof.lock"):
         project = store.open_project(folder)
+        ensure_current(project, candidate, expected_revision)
         recipe = prepare(folder, project)
         spec = recipe.spec
         if quick:
@@ -80,12 +88,17 @@ def _verified(folder: Path, project: Project) -> tuple[Proof, Recipe]:
 
 
 def approve(
-    folder: Path, revision: int, *, mode: Literal["manual", "auto"] = "manual"
+    folder: Path,
+    revision: int,
+    *,
+    mode: Literal["manual", "auto"] = "manual",
+    candidate: str | None = None,
 ) -> Proof:
     """Approve only the verified full proof of the requested current revision."""
     folder = folder.absolute()
     with store.file_lock(folder / ".proof.lock"):
         project = store.open_project(folder)
+        ensure_current(project, candidate, None)
         if project.revision != revision or project.edit is None:
             raise ValueError("Only the current edit revision may be approved.")
         artifact, _ = _verified(folder, project)
@@ -97,12 +110,18 @@ def approve(
         return artifact
 
 
+_SIDECARS = (".mp4", ".srt", ".json")
+
+
+def _name(directory: Path, stem: str, index: int) -> Path:
+    return directory / f"{stem if index == 1 else f'{stem}_{index}'}.mp4"
+
+
 def _reserve(directory: Path, stem: str, cleanup: ExitStack) -> Path:
     """Claim all three names exclusively, including on non-hardlink volumes."""
     index = 1
     while True:
-        name = stem if index == 1 else f"{stem}_{index}"
-        video = directory / f"{name}.mp4"
+        video = _name(directory, stem, index)
         with ExitStack() as attempt:
             try:
                 for path in (
@@ -119,33 +138,63 @@ def _reserve(directory: Path, stem: str, cleanup: ExitStack) -> Path:
             return video
 
 
-def export(folder: Path, output_dir: Path | None = None) -> Export:
+def _directory(folder: Path, project: Project, output_dir: Path | None) -> Path:
+    if output_dir is not None:
+        return output_dir.expanduser().absolute()
+    if folder.name == PROJECT_FOLDER:
+        return folder.parent
+    return output_root() / video_name(Path(project.source.path))
+
+
+def _stem(project: Project) -> str:
+    edit = project.edit
+    order = next(
+        (
+            number
+            for number, candidate in enumerate(project.candidates, 1)
+            if edit is not None and candidate.id == edit.candidate_id
+        ),
+        1,
+    )
+    return f"c{order}"
+
+
+def export_target(folder: Path, output_dir: Path | None = None) -> Path:
+    """Predict the MP4 name export would use now, with a _2 suffix when taken."""
+    folder = folder.absolute()
+    project = store.open_project(folder)
+    directory = _directory(folder, project, output_dir)
+    stem = _stem(project)
+    index = 1
+    while any(
+        _name(directory, stem, index).with_suffix(suffix).exists()
+        for suffix in _SIDECARS
+    ):
+        index += 1
+    return _name(directory, stem, index)
+
+
+def export(
+    folder: Path,
+    output_dir: Path | None = None,
+    *,
+    candidate: str | None = None,
+    expected_revision: int | None = None,
+) -> Export:
     """Copy the approved bytes and publish matching sidecars without overwriting."""
     folder = folder.absolute()
     with store.file_lock(folder / ".proof.lock"), ExitStack() as cleanup:
         project = store.open_project(folder)
+        ensure_current(project, candidate, expected_revision)
         edit = project.edit
         if edit is None or edit.approved_revision != project.revision:
             raise ValueError("Approve the current revision first.")
         artifact, recipe = _verified(folder, project)
         if artifact.approved_at is None:
             raise ValueError("Approve the full proof first.")
-        if output_dir is not None:
-            directory = output_dir.expanduser().absolute()
-        elif folder.name == PROJECT_FOLDER:
-            directory = folder.parent
-        else:
-            directory = output_root() / video_name(Path(project.source.path))
+        directory = _directory(folder, project, output_dir)
         directory.mkdir(parents=True, exist_ok=True)
-        order = next(
-            (
-                number
-                for number, candidate in enumerate(project.candidates, 1)
-                if candidate.id == edit.candidate_id
-            ),
-            1,
-        )
-        stem = f"c{order}"
+        stem = _stem(project)
         with TemporaryDirectory(dir=directory) as staging:
             copy = Path(staging) / "proof.mp4"
             shutil.copyfile(artifact.path, copy)
