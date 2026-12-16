@@ -117,6 +117,13 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
             "--reset-captions",
             "--style",
             "sade",
+            "--frame",
+            "crop",
+            "--crop",
+            "0.3,0,0.3164,1",
+            "--protect",
+            "0.1,0.1,0.2,0.2",
+            "--clear-protect",
             "--add-term",
             "Ad Soyad",
             "--json-progress",
@@ -598,3 +605,81 @@ def test_editor_corrections_and_export(
     review.approve.click()
     wait_job(qtbot, window)
     assert store.open_project(folder).edit.approved_revision == review.project.revision
+
+
+def test_editor_framing(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None, tmp_path: Path
+) -> None:
+    """The Kadraj tab crops, protects regions and falls back to fit without ASR."""
+    from shutil import copyfile
+
+    source = tmp_path / "s.mp4"
+    copyfile(recording, source)
+    window.choose(source)
+    window.home.use.click()
+    window.home.step.click()
+    wait_job(qtbot, window)
+    for action in ("transcribe", "suggest"):
+        window.action(action)
+        wait_job(qtbot, window)
+    review, editor = window.review, window.editor
+    folder = review.folder
+    calls = Path("asr-calls").read_text()
+    transcript = (folder / "transcript.json").read_bytes()
+    review.edit.click()
+    wait_job(qtbot, window)
+    editor.quick_auto.setChecked(False)
+    editor.tabs.setCurrentIndex(2)
+    assert "v0.4" not in tr.FRAMING_NOTE + tr.CROP
+    view = editor.source_view
+    assert view.pixmap is not None  # a real frame of the source
+    assert editor.state.edit.layout == "fit" and view.crop is None
+
+    editor.approve.click()
+    wait_job(qtbot, window)
+    revision = editor.state.project.revision
+    assert editor.state.approved
+
+    editor.layout_box.setCurrentIndex(editor.layout_box.findData("crop"))
+    editor.choose_layout()
+    wait_job(qtbot, window)
+    edit = editor.state.edit
+    assert edit.layout == "crop" and edit.crop_rect is not None
+    assert editor.state.project.revision == revision + 1
+    assert not editor.state.approved and editor.badge.text() == tr.APPROVAL
+    assert view.crop is not None
+
+    # Drag the crop to the left edge and draw a logo outside it.
+    before = view.crop
+    centre = view.box(before).center()
+    qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=centre.toPoint())
+    qtbot.mouseRelease(view, Qt.MouseButton.LeftButton, pos=view.at(0.0, 0.5).toPoint())
+    assert view.crop[0] < before[0]
+    editor.draw_region.click()
+    assert view.drawing
+    qtbot.mousePress(view, Qt.MouseButton.LeftButton, pos=view.at(0.75, 0.05).toPoint())
+    qtbot.mouseRelease(
+        view, Qt.MouseButton.LeftButton, pos=view.at(0.95, 0.3).toPoint()
+    )
+    assert len(view.regions) == 1 and editor.frame.fallback
+    editor.save_frame.click()
+    wait_job(qtbot, window)
+    state = editor.state
+    assert len(state.edit.protected_regions) == 1
+    assert state.edit.crop_rect.x < before[0]
+    assert state.framing.fallback and state.framing.layout == "fit"
+    assert "fit" in editor.frame_warnings.text()
+
+    editor.clear_regions.click()
+    editor.save_frame.click()
+    wait_job(qtbot, window)
+    assert editor.state.edit.protected_regions == []
+    assert editor.state.framing.layout == "crop"
+    assert not editor.state.framing.fallback
+
+    editor.layout_box.setCurrentIndex(editor.layout_box.findData("fit"))
+    editor.choose_layout()
+    wait_job(qtbot, window)
+    assert editor.state.edit.layout == "fit" and editor.state.edit.crop_rect is None
+    assert Path("asr-calls").read_text() == calls
+    assert (folder / "transcript.json").read_bytes() == transcript

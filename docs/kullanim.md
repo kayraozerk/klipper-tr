@@ -74,7 +74,7 @@ Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te
 
 - **Zaman**: Başlangıç ve bitiş için **− kelime** / **+ kelime** düğmeleri sınırı bir kelime kaydırır. Dökümde bir kelimeye tıklayınca, seçili sınır (başlangıç veya bitiş) o kelimeye oturur. **Cümle sınırına oturt** işaretliyse cümlenin başına veya sonuna oturur. Alt (⌥) tuşuyla tıklamak tıklanan noktadan serbest keser. Cümle ortasındaki kesimler ⚠ ile, süre 30–60 sn hedefine göre ✓/✗ ile gösterilir.
 - **Altyazı**: Tabloda her altyazının zamanı, metni ve durumu yer alır: ✗ taşma güvenli alana sığmayan satırı, ⚠ hız okuma hızı aşımını gösterir. Satırı seçin, metni düzeltip **Metni kaydet** ile kaydedin. Yeni satır, altyazıyı iki satıra böler. **Böl** imlecin bulunduğu kelimeden ikiye ayırır. **Sonrakiyle birleştir** iki altyazıyı birleştirir. **Bul / Değiştir** bütün altyazılarda uygulanır. **Sözlüğe ekle** doğru yazımı sonraki dökümlerde kullanılmak üzere kullanıcı sözlüğüne (`names.txt`) ekler. Metin düzeltmeleri dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. **Otomatik altyazıya dön** düzeltmeleri siler. Şablon (Reels/Sade) da bu sekmeden değiştirilebilir.
-- **Kadraj**: Şimdilik yalnız **Sığdır (fit)** modu var. Önizleme 9:16 çerçeveyi, Instagram Reels güvenli alanını ve altyazı konumunu gösterir. Sabit kırpma ve korunan bölge (logo, konuk) v0.4'te gelecek.
+- **Kadraj**: **Kadraj modu** listesinden **Sığdır (fit)** (varsayılan, görüntünün tamamı düz renk dolguyla 9:16 çerçeveye sığar) veya **Sabit 9:16 kırpma** seçilir. Solda kaynağın bir karesi görünür. Kırpmada 9:16 dikdörtgeni fareyle sürükleyin, tekerlekle büyütüp küçültün. Logo veya konuğu korumak için **Korunan bölge çiz** düğmesine basıp kare üzerinde dikdörtgen çizin; **Son bölgeyi sil** ve **Bölgeleri temizle** düzeltir. **Kadrajı kaydet** kırpmayı ve bölgeleri tek revizyonda kaydeder. Kırpma korunan bir bölgeyi keserse (bölge dikdörtgenin dışında kalırsa) klip otomatik olarak sığdırılır ve ⚠ uyarısı görünür. Sağdaki 9:16 önizleme sonucu, Instagram Reels güvenli alanını ve altyazı konumunu gösterir. Kaynağın alt %25'inde sabit, yüksek kontrastlı bir alt bant (lower third) algılanırsa altyazı bandın üstüne kaydırılır (sığdırmada band görüntünün altındaysa, kısa yol buysa altına). Kadraj değişikliği dökümü yeniden çalıştırmaz; revizyonu artırır ve onayı düşürür.
 
 Sağdaki **Hızlı prova** 540×960 boyutunda hızlı bir önizleme üretir. **Her düzeltmeden sonra hızlı prova** işaretliyse bu prova her düzeltmeden sonra kendiliğinden yapılır. **Onayla** son çözünürlükte tam prova üretir ve tam olarak o revizyonu onaylar. **Dışa Aktar ⌘E** penceresinde şablonu ve çıktı klasörünü seçersiniz. Kaydedilecek dosya adı önceden gösterilir. `c1.mp4` doluysa dosyanın üzerine yazılmaz; `c1_2.mp4` önerilir. Dışa aktarılan MP4 onaylanan provanın aynısıdır. Ardından düzeltme sayısı ve aktif süre önceden doldurulmuş **Ölçüm** formu açılır.
 
@@ -88,8 +88,14 @@ uv run klipper edit <proje> --replace "Atölye" "Dükkân"
 uv run klipper edit <proje> --cue 2 --text "Yeni metin"
 uv run klipper edit <proje> --cue 2 --split            # --split-at K, --merge, --reset-captions
 uv run klipper edit <proje> --add-term "Ayşe Yılmaz"
+uv run klipper edit <proje> --frame crop               # ortalanmış 9:16 kırpma
+uv run klipper edit <proje> --crop 0.3,0,0.3164,1      # x,y,genişlik,yükseklik (0–1, kaynağa göre)
+uv run klipper edit <proje> --protect 0.82,0.04,0.15,0.1 --protect 0.1,0.2,0.3,0.6
+uv run klipper edit <proje> --clear-protect --frame fit
 uv run klipper export <proje> --dry-run                # kullanılacak dosya adını göster
 ```
+
+`<proje>` olarak kayıt klasörünü (`çıktılar/video`) vermeniz yeterli; içindeki `.klipper/` kendiliğinden bulunur. Kırpma dikdörtgeni kaynak piksellerinde 9:16 olmalıdır (yüzde 2 tolerans): 1920×1080 kaynakta genişlik = yükseklik × 0,3164. `--crop` tek başına kırpma modunu açar. `--protect` verilen bölgeleri kaydedilmiş listenin yerine koyar; birden çok bölge için tekrarlayın. `--clear-protect` bütün bölgeleri kaldırır. `klipper edit --json-progress` çıktısındaki `frame` alanı istenen ve uygulanan kadrajı, fit'e dönüşü, alt bandı ve altyazı yüksekliğini gösterir.
 
 Sınırı daraltınca elle düzeltilmiş altyazılar silinmez. Kenardaki altyazı yeni sınıra kırpılır ve metni korunur. Tamamen dışarıda kalanlar projede saklanır; sınırı geri aldığınızda geri gelir. Aynı metni yeniden kaydetmek düzeltme sayılmaz. Masaüstündeki her komut ekrandaki adayı ve revizyonu da gönderir. Proje başka bir yerde değiştiyse komut reddedilir ve ekran yeniden yüklenir. Terminalde aynı denetim için `--candidate` ve `--expect-revision N` seçeneklerini kullanabilirsiniz.
 
@@ -122,7 +128,7 @@ Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anlar�
 
 Her klip için üç dosya oluşur. İlk klibin dosyaları `c1.mp4`, `c1.srt` ve `c1.json` adını alır. Sonraki klipler `c2` ve `c3` ile başlar.
 
-- `.mp4`: altyazılı, 1080×1920 dikey klip. Sesi -14 LUFS'a normalleştirilmiştir.
+- `.mp4`: altyazılı, 1080×1920 dikey klip. Ses iki geçişte (ölç → uygula) -14 LUFS'a, gerçek tepe -1,5 dBTP sınırıyla normalleştirilir. Hedef şablondaki `ses.lufs` değeridir; sığdırma dolgusu `renk.dolgu`, yazı tipi, renkler ve altyazı yüksekliği (`altyazi.y_konum`) de şablondan gelir.
 - `.srt`: klibin altyazı dosyası. Zamanlar sıfırdan başlar; başka bir programda altyazıyı düzenlemek veya yüklemek için kullanılır.
 - `.json`: makbuz. Kaynak kaydın izi, kullanılan aralık, model ve onay türü (`"approval": "auto"`) burada yazar.
 
@@ -181,28 +187,29 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 Adım adım ve kendiniz onaylayarak ilerlemek isterseniz:
 
 ```sh
-# 1. Proje oluştur (çıktılar/video/.klipper klasörü açılır)
+# 1. Proje oluştur (çıktılar/video/.klipper klasörü açılır; komutlara
+#    kayıt klasörünü (çıktılar/video) vermek yeterlidir)
 uv run klipper init ~/Desktop/video.mp4 --use-permission
 # Kaydın yalnızca bir bölümü için: --section 10:00-25:00
 
 # 2. Konuşmayı yazıya dök
-uv run klipper transcribe çıktılar/video/.klipper
+uv run klipper transcribe çıktılar/video
 
 # 3. Adayları listele
-uv run klipper suggest çıktılar/video/.klipper
+uv run klipper suggest çıktılar/video
 
 # 4. Bir adayı önizle (aday kimliği veya satır numarası)
-uv run klipper review çıktılar/video/.klipper 1
+uv run klipper review çıktılar/video 1
 
 # 5. Prova üret: önce hızlı, sonra tam
-uv run klipper proof çıktılar/video/.klipper --quick
-uv run klipper proof çıktılar/video/.klipper
+uv run klipper proof çıktılar/video --quick
+uv run klipper proof çıktılar/video
 
 # 6. Tam provayı izleyin, sonra onaylayın (3 yerine proof'un bildirdiği revizyonu yazın)
-uv run klipper approve çıktılar/video/.klipper --revision 3
+uv run klipper approve çıktılar/video --revision 3
 
 # 7. Dışa aktar (varsayılan çıktılar/video, isteğe bağlı -o KLASÖR)
-uv run klipper export çıktılar/video/.klipper
+uv run klipper export çıktılar/video
 ```
 
 `review` için `--include-question` (klibi görüşmecinin sorusundan başlatır), `--context SANİYE` (iki yandaki bağlam) ve `--at KONUM` (önizleme konumunu kaydeder) seçenekleri vardır. Yalnızca en son tam prova onaylanabilir.
@@ -210,7 +217,7 @@ uv run klipper export çıktılar/video/.klipper
 Pilot ölçümü kaydetmek için (`olcum.csv` dosyasına satır ekler):
 
 ```sh
-uv run klipper measure çıktılar/video/.klipper --used yes --edits 2 --active-min 6
+uv run klipper measure çıktılar/video --used yes --edits 2 --active-min 6
 ```
 
 ## 9. Sorun giderme

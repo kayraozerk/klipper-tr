@@ -24,6 +24,7 @@ from klipper.domain import (
 )
 from klipper.media import probe
 
+from . import framing as framing_
 from .recipe import _track
 from .session import STALE, _candidate
 
@@ -32,7 +33,7 @@ MIN_DURATION_MS = 30_000
 MAX_DURATION_MS = 60_000
 _STEP = 10  # ASS timestamps have centisecond precision.
 _ANY = Range(start_ms=0, end_ms=1)
-FRAMING_PENDING = "Sabit kırpma ve korunan bölge v0.4 (kadraj paketi) ile gelecek."
+CROP_ONLY = "--crop yalnız sabit kırpma (--frame crop) ile kullanılabilir."
 
 
 @dataclass(frozen=True)
@@ -52,10 +53,20 @@ class Changes:
     split_at: int | None = None
     merge: bool = False
     reset_captions: bool = False
-    # Framing hook for the v0.4 crop package. Only "fit" is accepted for now.
+    # Framing: a crop rectangle implies the crop layout. Protected regions
+    # replace the stored list; an empty tuple clears it, None leaves it alone.
     layout: Literal["fit", "crop"] | None = None
     crop_rect: NormalizedRect | None = None
-    protected_regions: tuple[NormalizedRect, ...] = ()
+    protected_regions: tuple[NormalizedRect, ...] | None = None
+
+    @property
+    def framing(self) -> bool:
+        """Whether a framing change was requested."""
+        return (
+            self.layout is not None
+            or self.crop_rect is not None
+            or self.protected_regions is not None
+        )
 
     @property
     def captions(self) -> bool:
@@ -72,6 +83,7 @@ class CueState:
     characters_per_second: float
     overflow: bool
     fast: bool
+    protected: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +97,7 @@ class State:
     cues: tuple[CueState, ...]
     start_inside_sentence: bool
     end_inside_sentence: bool
+    framing: framing_.Framing
     changed: bool = False
 
     @property
@@ -129,6 +142,10 @@ class State:
             items.append(f"{overflow} altyazı satırı güvenli alana sığmıyor.")
         if fast:
             items.append(f"{fast} altyazı okuma hızını aşıyor.")
+        covered = sum(cue.protected for cue in self.cues)
+        if covered:
+            items.append(framing_.COVERS.format(covered))
+        items.extend(self.framing.warnings())
         return items
 
 
@@ -184,26 +201,37 @@ def _status(track: captions.CaptionTrack) -> tuple[CueState, ...]:
             / max(1, cue.range.end_ms - cue.range.start_ms)
         )
         result.append(
-            CueState(cue.range, text, speed, overflow, speed > style.altyazi.max_kr_sn)
+            CueState(
+                cue.range,
+                text,
+                speed,
+                overflow,
+                speed > style.altyazi.max_kr_sn,
+                "protected_region" in cue.flags,
+            )
         )
     return tuple(result)
 
 
 def _state(
+    folder: Path,
     project: Project,
     candidate: Candidate,
     edit: Edit,
     transcript: Transcript,
     fps: float,
 ) -> State:
+    style = captions.load_style(edit.style_id)
+    framing = framing_.resolve(folder, project, edit, style)
     return State(
         project=project,
         candidate=candidate,
         edit=edit,
         transcript=transcript,
-        cues=_status(_track(edit, transcript, fps)),
+        cues=_status(_track(edit, transcript, fps, framing)),
         start_inside_sentence=_inside(transcript, edit.range.start_ms),
         end_inside_sentence=_inside(transcript, edit.range.end_ms),
+        framing=framing,
     )
 
 
@@ -214,7 +242,7 @@ def state(folder: Path, reference: str | None = None) -> State:
     transcript = _transcript(folder)
     candidate = _target(project, reference)
     edit = _edit_for(project, candidate)
-    return _state(project, candidate, edit, transcript, _fps(folder, project))
+    return _state(folder, project, candidate, edit, transcript, _fps(folder, project))
 
 
 def shift_start(words: Sequence[Word], start_ms: int, delta: int) -> int:
@@ -320,11 +348,7 @@ def _automatic(
             and word.range.end_ms <= interval.end_ms
         ]
     track = captions.build_cues(
-        words,
-        interval,
-        captions.load_style(edit.style_id),
-        fps=fps,
-        protected_regions=edit.protected_regions,
+        words, interval, captions.load_style(edit.style_id), fps=fps
     )
     return [
         _cue(cue.range, cue.text, transcript) for cue in track.cues if cue.text.strip()
@@ -568,12 +592,8 @@ def apply(
     With expected_revision, a project changed elsewhere is rejected unchanged.
     """
     folder = folder.absolute()
-    if (
-        changes.layout not in (None, "fit")
-        or changes.crop_rect is not None
-        or changes.protected_regions
-    ):
-        raise ValueError(FRAMING_PENDING)
+    if changes.layout == "fit" and changes.crop_rect is not None:
+        raise ValueError(CROP_ONLY)
     before = store.open_project(folder)
     if expected_revision is not None and before.revision != expected_revision:
         raise ValueError(STALE)
@@ -584,6 +604,8 @@ def apply(
     if changes.style is not None:
         captions.load_style(changes.style)
         edit.style_id = changes.style
+    if changes.framing:
+        _frame(edit, project, changes)
     rate: list[float] = []
 
     def fps() -> float:
@@ -618,8 +640,24 @@ def apply(
         context_ms=state_before.context_ms if same else 10_000,
     )
     saved = store.save_project(folder, project, expected=before)
-    result = _state(saved, candidate, saved.edit, transcript, fps())
+    result = _state(folder, saved, candidate, saved.edit, transcript, fps())
     return replace(result, changed=saved.revision != before.revision)
+
+
+def _frame(edit: Edit, project: Project, changes: Changes) -> None:
+    """Apply a layout, crop rectangle or protected region change to an edit."""
+    width, height = framing_.display_size(project.source)
+    layout = changes.layout or ("crop" if changes.crop_rect else edit.layout)
+    if layout == "crop":
+        rect = changes.crop_rect or edit.crop_rect
+        if rect is None:
+            rect = framing_.default_crop(width, height)
+        framing_.check_crop(rect, width, height)
+        edit.layout, edit.crop_rect = "crop", rect
+    else:
+        edit.layout, edit.crop_rect = "fit", None
+    if changes.protected_regions is not None:
+        edit.protected_regions = list(changes.protected_regions)
 
 
 def add_term(term: str) -> Path:

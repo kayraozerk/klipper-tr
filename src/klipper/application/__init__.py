@@ -219,6 +219,20 @@ def export(
                 "permission": project.permission.model_dump(),
                 "model_id": recipe.transcript.model_id,
                 "model_sha256": recipe.transcript.model_sha256,
+                "framing": {
+                    "requested": recipe.framing.requested,
+                    "layout": recipe.framing.layout,
+                    "crop_rect": (
+                        recipe.framing.crop.model_dump()
+                        if recipe.framing.crop
+                        else None
+                    ),
+                    "protected_regions": [
+                        region.model_dump() for region in edit.protected_regions
+                    ],
+                    "lower_third": recipe.framing.lower_third,
+                    "caption_y": recipe.framing.anchor_y,
+                },
             }
             captions.write_srt(recipe.track, video.with_suffix(".srt"))
             store.atomic_write_json(video.with_suffix(".json"), receipt)

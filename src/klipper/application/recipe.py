@@ -10,6 +10,8 @@ from klipper.domain import Edit, Project, Transcript
 from klipper.media import probe
 from klipper.render import RenderSpec
 
+from . import framing as framing_
+
 
 def digest(path: Path) -> str:
     """Hash a file without buffering the entire recording."""
@@ -25,15 +27,25 @@ def _filter_path(path: Path) -> str:
     return value
 
 
-def _track(edit: Edit, transcript: Transcript, fps: float) -> captions.CaptionTrack:
+def _track(
+    edit: Edit,
+    transcript: Transcript,
+    fps: float,
+    framing: "framing_.Framing | None" = None,
+) -> captions.CaptionTrack:
+    """Build the caption track at the anchor and canvas regions of a framing."""
     style = captions.load_style(edit.style_id)
+    regions: tuple = ()
+    if framing is not None:
+        style = framing.styled(style)
+        regions = framing.regions
     if not edit.cues:
         return captions.build_cues(
             transcript.words,
             edit.range,
             style,
             fps=fps,
-            protected_regions=edit.protected_regions,
+            protected_regions=regions,
         )
 
     # Manual lines and times take precedence. Never invent word timings for corrections.
@@ -62,13 +74,14 @@ class Recipe:
     track: captions.CaptionTrack
     transcript: Transcript
     render_key: str
+    framing: "framing_.Framing"
 
 
 def prepare(folder: Path, project: Project) -> Recipe:
     """Resolve absolute project stream indices to render's per-type positions."""
     edit = project.edit
-    if edit is None or edit.layout != "fit":
-        raise ValueError("A fit edit is required for proof rendering.")
+    if edit is None:
+        raise ValueError("An edit is required for proof rendering.")
     transcript = store.load_transcript(folder)
     if transcript is None:
         raise ValueError("Transcribe the project before rendering.")
@@ -80,7 +93,9 @@ def prepare(folder: Path, project: Project) -> Recipe:
     info = probe(path)
     if digest(path) != project.source_sha256:
         raise ValueError("Source SHA-256 mismatch.")
-    track = _track(edit, transcript, info.fps)
+    style = captions.load_style(edit.style_id)
+    framing = framing_.resolve(folder, project, edit, style)
+    track = _track(edit, transcript, info.fps, framing)
     if not any(cue.text.strip() for cue in track.cues):
         raise ValueError("No captions in the selected range.")
     ass = captions.render_ass(track)
@@ -95,8 +110,24 @@ def prepare(folder: Path, project: Project) -> Recipe:
         video_index=info.video_stream_indices.index(source.video_index),
         vf_extra=f"ass=filename={_filter_path(subtitle)}:fontsdir={_filter_path(track.style.fontsdir)}",
         target_lufs=track.style.ses.lufs,
+        layout=framing.layout,
+        crop=(
+            None
+            if framing.crop is None
+            else (
+                framing.crop.x,
+                framing.crop.y,
+                framing.crop.width,
+                framing.crop.height,
+            )
+        ),
+        pad=track.style.renk.dolgu,
     )
     identity = spec.render_key + project.source_sha256 + digest(track.style.font.path)
     return Recipe(
-        spec, track, transcript, hashlib.sha256(identity.encode()).hexdigest()
+        spec,
+        track,
+        transcript,
+        hashlib.sha256(identity.encode()).hexdigest(),
+        framing,
     )

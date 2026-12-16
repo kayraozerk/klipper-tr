@@ -212,6 +212,14 @@ def test_cli_export(
         "permission": project.permission.model_dump(),
         "range": project.edit.range.model_dump(),
         "source_sha256": project.source_sha256,
+        "framing": {
+            "requested": "fit",
+            "layout": "fit",
+            "crop_rect": None,
+            "protected_regions": [],
+            "lower_third": receipt["framing"]["lower_third"],
+            "caption_y": receipt["framing"]["caption_y"],
+        },
     }
     assert result == project.exports[0].model_dump(mode="json")
     second = application.export(folder, folder)

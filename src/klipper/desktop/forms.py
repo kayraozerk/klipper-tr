@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from klipper.cli import build_parser
+from klipper.cli.session import project
 
 from . import strings as tr
 
@@ -34,6 +35,11 @@ def registry(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentPars
         if isinstance(action, argparse._SubParsersAction)
         for name, sub in action.choices.items()
     }
+
+
+def _is_path(action: argparse.Action) -> bool:
+    """Treat plain paths and resolved project folders alike."""
+    return action.type is Path or action.type is project
 
 
 def choose_path(parent: QWidget, dest: str) -> str:
@@ -99,7 +105,7 @@ class Form(QWidget):
                     field.setPlaceholderText(tr.DEFAULT_HINT.format(action.default))
             field.setObjectName(dest)
             row.addWidget(field, 1)
-            if action.type is Path:
+            if _is_path(action):
                 browse = QPushButton(tr.BROWSE)
                 browse.clicked.connect(lambda checked=False, key=dest: self.browse(key))
                 row.addWidget(browse)
@@ -149,7 +155,7 @@ class Form(QWidget):
                 if action.required:
                     raise ValueError(tr.MISSING.format(title))
                 continue
-            if action.type is Path:
+            if _is_path(action):
                 value = str(Path(value).expanduser())
             values = [value] if action.nargs in (None, "?") else shlex.split(value)
             if action.type:
