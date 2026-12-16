@@ -1,9 +1,12 @@
 """Process-group cancellation and the single desktop instance."""
 
+import fcntl
 import os
+import signal
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -35,7 +38,8 @@ if Path("ready").exists():
 Path("ready").touch()
 # Stand-in for FFmpeg: ignores SIGINT and outlives its parent.
 child = subprocess.Popen([sys.executable, "-c", (
-    "import os, signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+    "import fcntl, os, signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+    "lease = open('child.lock', 'w'); fcntl.flock(lease, fcntl.LOCK_EX); "
     "open('child.pid', 'w').write(str(os.getpid())); time.sleep(60)"
 )])
 while not Path("child.pid").exists() or not Path("child.pid").read_text():
@@ -47,16 +51,14 @@ time.sleep(60)
 """
 
 
-def _alive(pid: int) -> bool:
-    """True for a running process; a zombie awaiting its reaper counts as gone."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    state = subprocess.run(
-        ["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
-    ).stdout.strip()
-    return bool(state) and not state.startswith("Z")
+def _alive(lock: Path) -> bool:
+    """The kernel releases the child's lock on exit, even before it is reaped."""
+    with lock.open("rb") as lease:
+        try:
+            fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
 
 
 @pytest.mark.parametrize("ignore_parent", [False, True])
@@ -76,16 +78,23 @@ def test_cancel_stops_whole_process_group(
     with qtbot.waitSignal(job.event, timeout=10000):
         job.start(["auto", "s"])
     child = int((tmp_path / "child.pid").read_text())
-    assert _alive(child)
+    lease = tmp_path / "child.lock"
+    assert _alive(lease)
+    try:
+        subprocess.run(["ps", "-p", str(child)], capture_output=True, check=True)
+    except PermissionError:
+        # Restricted runners may prohibit ps. Supply the known fixture member
+        # so the real Popen, session checks, signals and deadline still run.
+        monkeypatch.setattr(jobs, "_group_members", lambda _: {child: "fixture"})
 
     started = time.monotonic()
-    with qtbot.waitSignal(job.finished, timeout=5000) as stopped:
+    with qtbot.waitSignal(job.finished, timeout=3000) as stopped:
         job.cancel()
-    qtbot.waitUntil(lambda: not _alive(child), timeout=5000)
+    remaining_ms = int(3000 - (time.monotonic() - started) * 1000)
+    qtbot.waitUntil(lambda: not _alive(lease), timeout=max(1, remaining_ms))
     elapsed = time.monotonic() - started
     print(f"cancel -> no child: {elapsed:.2f} s (ignore_parent={ignore_parent})")
-    # Target is 3 s (1.5 s grace); the bound is loose for busy CI machines.
-    assert elapsed < 5
+    assert elapsed < 3
     assert stopped.args == [130]
 
     with qtbot.waitSignal(job.finished, timeout=10000) as restarted:
@@ -105,16 +114,41 @@ def test_normal_finish_sends_no_signal(
         job.start(["auto", "s"])
     assert finished.args == [0]
     job.flush()
-    assert signals == [] and job.sweep_group == 0
+    assert signals == [] and not job.cancel_timer.isActive()
 
 
-def test_sweep_spares_a_reused_group_id(monkeypatch: pytest.MonkeyPatch) -> None:
-    signals: list[tuple[int, int]] = []
-    monkeypatch.setattr(jobs.os, "killpg", lambda *args: signals.append(args))
+def test_sweep_signals_only_recorded_members_of_original_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group_signal, pid_signal = Mock(), Mock()
+    monkeypatch.setattr(jobs.os, "killpg", group_signal)
+    monkeypatch.setattr(jobs.os, "kill", pid_signal)
+    monkeypatch.setattr(
+        jobs, "_group_members", lambda _: {11: "a", 12: "b", 13: "new", 14: "d"}
+    )
+    monkeypatch.setattr(jobs.os, "getsid", lambda pid: 10 if pid != 12 else 99)
     job = Job()
-    job.sweep_group = os.getpid()  # a live process now owns this id
-    job.flush()
-    assert signals == []
+    # Even if the leader PID looks like a session leader, Popen has reaped
+    # our child and a different process could own that PID now.
+    job.process = Mock(pid=10)
+    job.process.poll.return_value = 0
+    job.members = {11: "a", 12: "b", 13: "old"}
+    job._sweep()
+    group_signal.assert_not_called()
+    pid_signal.assert_called_once_with(11, signal.SIGKILL)
+
+
+def test_live_leader_with_wrong_session_is_not_signalled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group_signal = Mock()
+    monkeypatch.setattr(jobs.os, "killpg", group_signal)
+    monkeypatch.setattr(jobs.os, "getsid", lambda _: 99)
+    job = Job()
+    job.process = Mock(pid=10)
+    job.process.poll.return_value = None
+    job._sweep()
+    group_signal.assert_not_called()
 
 
 @pytest.fixture

@@ -170,16 +170,11 @@ def _find_project(
     audio_index: int | None,
 ) -> Path | None:
     for folder in folders:
-        try:
-            project = store.open_project(folder)
-        except (OSError, ValueError, RuntimeError) as error:
-            # A busy or damaged project for this same video must surface,
-            # not silently start a second project beside it.
-            if (peek := store.peek_project(folder)) is not None and _matches(
-                peek, fingerprint, section, audio_index
-            ):
-                raise error
+        peek = store.peek_project(folder)
+        if peek is None or not _matches(peek, fingerprint, section, audio_index):
             continue
+        # Only a matching project may need recovery. Surface its open errors.
+        project = store.open_project(folder)
         if _matches(project, fingerprint, section, audio_index):
             return folder
     return None

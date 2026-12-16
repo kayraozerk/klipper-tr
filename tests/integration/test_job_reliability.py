@@ -3,10 +3,12 @@
 import errno
 import fcntl
 import json
+import os
 import subprocess
 import sys
 import textwrap
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -131,6 +133,44 @@ def test_concurrent_transcription_runs_one_recognition(
     assert store.load_transcript(folder) == results[0]
 
 
+@pytest.mark.parametrize("outcome", ["success", "failure", "cancel"])
+@pytest.mark.parametrize("old_model", ["fake", "old"])
+def test_waiting_force_reuses_only_a_successful_new_publish(
+    folder: Path, contended: threading.Event, outcome: str, old_model: str
+) -> None:
+    asr.transcribe(folder, Adapter("Eski.", model=old_model))
+    first, second = Adapter("İlk."), Adapter("İkinci.")
+    first.release.clear()
+
+    def progress(_: asr.Progress) -> None:
+        if outcome == "failure":
+            raise RuntimeError("recognition failed")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        active = pool.submit(
+            asr.transcribe,
+            folder,
+            first,
+            force=True,
+            progress=progress,
+            cancelled=lambda: outcome == "cancel" and first.release.is_set(),
+        )
+        assert first.entered.wait(5)
+        waiter = pool.submit(asr.transcribe, folder, second, force=True, wait=10)
+        assert contended.wait(5)
+        first.release.set()
+        if outcome == "success":
+            assert active.result(timeout=5).words[0].text == "İlk."
+        else:
+            with pytest.raises(RuntimeError if outcome == "failure" else asr.Cancelled):
+                active.result(timeout=5)
+        published = waiter.result(timeout=5)
+
+    assert second.calls == int(outcome != "success")
+    assert published.words[0].text == ("İlk." if outcome == "success" else "İkinci.")
+    assert store.load_transcript(folder) == published
+
+
 _CRASH = textwrap.dedent(
     """
     import os, sys
@@ -158,6 +198,13 @@ _CRASH = textwrap.dedent(
     asr._extract = lambda *args: None
     if sys.argv[4] == "archive":
         store._archive = lambda *args: os._exit(9)  # before any old file is copied
+    elif sys.argv[4] == "history-sync":
+        sync = store._sync_directory
+        def crash_sync(path):
+            if path.name == "history":
+                os._exit(9)  # archive files exist but their parent entry is unsynced
+            sync(path)
+        store._sync_directory = crash_sync
     else:
         store._write_atomic = crash
     asr.transcribe(Path(sys.argv[1]), Adapter(), force=sys.argv[3] == "force")
@@ -206,6 +253,37 @@ def test_crash_between_transcript_and_project_is_rolled_forward(
     # The pair stays usable: a later cached run needs no recognition.
     again = Adapter("Yeni.")
     assert asr.transcribe(folder, again) == transcript and again.calls == 0
+
+
+def test_recovery_syncs_visible_archive_before_replacing_live_files(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asr.transcribe(folder, Adapter("Eski."))
+    project = store.open_project(folder)
+    history = folder / "history"
+    archive = history / f"revision-{project.revision}"
+    _crash_between_writes(folder, "Yeni.", "force", "history-sync")
+    assert {path.name for path in archive.iterdir()} == {
+        "project.json",
+        "transcript.json",
+    }
+
+    synced = []
+    sync = store._sync_directory
+    write = store._write_atomic
+
+    def record_sync(path: Path) -> None:
+        synced.append(path)
+        sync(path)
+
+    def check_sync(path: Path, document: Project | Transcript) -> None:
+        assert synced[:3] == [archive, history, folder]
+        write(path, document)
+
+    monkeypatch.setattr(store, "_sync_directory", record_sync)
+    monkeypatch.setattr(store, "_write_atomic", check_sync)
+    assert store.open_project(folder).revision == project.revision + 1
+    assert synced[-2:] == [folder, folder]
 
 
 def test_writer_rolls_forward_before_saving(folder: Path) -> None:
@@ -343,6 +421,73 @@ def test_reader_never_sees_half_of_a_publish(folder: Path) -> None:
     writer.join(5)
 
 
+def test_reader_creates_lock_and_zero_wait_writer_waits_for_it(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = store.open_project(folder)
+    lock = folder / ".klipper.lock"
+    lock.unlink()
+    acquired = threading.Event()
+    flock = fcntl.flock
+
+    def observe(fd: object, operation: int) -> None:
+        try:
+            flock(fd, operation)
+        except BlockingIOError:
+            if operation == fcntl.LOCK_EX | fcntl.LOCK_NB:
+                acquired.set()
+            raise
+
+    monkeypatch.setattr(fcntl, "flock", observe)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with store._reader_lock(folder) as locked:
+            assert locked and lock.is_file()
+            writer = pool.submit(store.save_project, folder, project)
+            assert acquired.wait(1)
+        assert writer.result(timeout=1) == project
+
+
+@pytest.mark.parametrize("same_key", [False, True])
+def test_read_only_reader_retries_an_inconsistent_pair(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, same_key: bool
+) -> None:
+    transcript = asr.transcribe(folder, Adapter())
+    project = store.open_project(folder)
+    key = project.cache_key if same_key else "yeni"
+    updated = project.model_copy(
+        update={"cache_key": key, "revision": project.revision + 1}
+    )
+    lock = folder / ".klipper.lock"
+    lock.unlink()
+    original_open = os.open
+
+    def read_only(path: Path, flags: int, *args: int) -> int:
+        if path == lock:
+            if flags & os.O_CREAT:
+                raise OSError(errno.EROFS, "read-only project")
+            raise FileNotFoundError(path)
+        return original_open(path, flags, *args)
+
+    linked = store._linked_transcript
+    calls = 0
+
+    def interleave(path: Path, snapshot: Project) -> Transcript | None:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            store.atomic_write_json(
+                path / "transcript.json",
+                transcript.model_copy(update={"cache_key": key}),
+            )
+            store.atomic_write_json(path / "project.json", updated)
+        return linked(path, snapshot)
+
+    monkeypatch.setattr(os, "open", read_only)
+    monkeypatch.setattr(store, "_linked_transcript", interleave)
+    assert store.open_project(folder) == updated
+    assert calls == 2 and not lock.exists()
+
+
 def test_auto_does_not_open_a_second_project_beside_a_broken_one(
     folder: Path,
 ) -> None:
@@ -359,6 +504,23 @@ def test_auto_does_not_open_a_second_project_beside_a_broken_one(
         session._find_project([folder], "f" * 64, None, project.source.audio_index)
         is None
     )
+
+
+def test_auto_leaves_unrelated_pending_publish_untouched(folder: Path) -> None:
+    from klipper.application import session
+
+    project = store.open_project(folder)
+    pending = folder / ".publish-pending.json"
+    pending.write_text("{}")
+    lock = folder / ".klipper.lock"
+    lock.unlink()
+
+    assert (
+        session._find_project([folder], "f" * 64, None, project.source.audio_index)
+        is None
+    )
+    assert pending.read_text() == "{}"
+    assert not lock.exists() and not (folder / "history").exists()
 
 
 def test_force_keeps_a_conflicting_archive(folder: Path) -> None:
