@@ -105,11 +105,39 @@ class CaptionStyle(_Config):
         return self
 
 
+def template_dirs() -> tuple[Path, ...]:
+    """Return the bundled template folder, then the user's own template folder.
+
+    The user folder is ``$KLIPPER_HOME/sablonlar``; without KLIPPER_HOME it is
+    ``~/Library/Application Support/Klipper/sablonlar`` on macOS and
+    ``~/.config/klipper/sablonlar`` elsewhere.
+    """
+    from klipper.asr import _user_home
+
+    return _ASSETS / "sablonlar", _user_home() / "sablonlar"
+
+
+def available_styles() -> dict[str, Path]:
+    """List templates by name; a bundled name wins over a user file."""
+    found: dict[str, Path] = {}
+    for directory in template_dirs():
+        for path in sorted(directory.glob("*.yaml")) if directory.is_dir() else ():
+            found.setdefault(path.stem, path)
+    return found
+
+
+def style_path(preset: str | Path) -> Path:
+    """Resolve a template name or a YAML file path."""
+    if isinstance(preset, str) and (path := available_styles().get(preset)):
+        return path
+    path = Path(preset).expanduser()
+    if path.suffix.lower() in {".yaml", ".yml"} and path.is_file():
+        return path.absolute()
+    names = ", ".join(available_styles())
+    raise ValueError(f"Şablon bulunamadı: {preset}. Kullanılabilenler: {names}.")
+
+
 def load_style(preset: str | Path = "reels") -> CaptionStyle:
-    """Load a bundled preset by name or a custom YAML file by path."""
-    path = (
-        _ASSETS / "sablonlar" / f"{preset}.yaml"
-        if isinstance(preset, str) and preset in {"reels", "sade"}
-        else Path(preset)
-    )
+    """Load a template by name (bundled or user folder) or a YAML file by path."""
+    path = style_path(preset)
     return CaptionStyle.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))

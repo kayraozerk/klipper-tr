@@ -102,7 +102,7 @@ FIELDS = {
     "dry_run": "Yalnız kaydedilecek dosya adını göster",
     "frame": "Kadraj modu",
     "crop": "9:16 kırpma dikdörtgeni (x,y,g,y; 0–1)",
-    "protect": "Korunan bölge (x,y,g,y; 0–1)",
+    "protect": "Korunan bölgeler (x,y,g,y; 0–1), birden çoksa boşlukla ayırın",
     "clear_protect": "Bütün korunan bölgeleri kaldır",
 }
 CHOICES = {

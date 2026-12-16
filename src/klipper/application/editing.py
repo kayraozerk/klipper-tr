@@ -605,7 +605,7 @@ def apply(
         captions.load_style(changes.style)
         edit.style_id = changes.style
     if changes.framing:
-        _frame(edit, project, changes)
+        _frame(edit, folder, project, changes)
     rate: list[float] = []
 
     def fps() -> float:
@@ -644,15 +644,17 @@ def apply(
     return replace(result, changed=saved.revision != before.revision)
 
 
-def _frame(edit: Edit, project: Project, changes: Changes) -> None:
+def _frame(edit: Edit, folder: Path, project: Project, changes: Changes) -> None:
     """Apply a layout, crop rectangle or protected region change to an edit."""
-    width, height = framing_.display_size(project.source)
+    shown = framing_.geometry(folder, project)
     layout = changes.layout or ("crop" if changes.crop_rect else edit.layout)
     if layout == "crop":
+        if not shown.upright:
+            raise ValueError(framing_.ROTATED)
         rect = changes.crop_rect or edit.crop_rect
         if rect is None:
-            rect = framing_.default_crop(width, height)
-        framing_.check_crop(rect, width, height)
+            rect = framing_.default_crop(shown.width, shown.height)
+        framing_.check_crop(rect, shown.width, shown.height)
         edit.layout, edit.crop_rect = "crop", rect
     else:
         edit.layout, edit.crop_rect = "fit", None

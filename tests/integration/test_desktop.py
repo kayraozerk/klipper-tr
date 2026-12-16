@@ -189,6 +189,26 @@ def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
     assert parser.parse_args(form.arguments()) == parser.parse_args(example)
 
 
+def test_repeated_option(qtbot: QtBot) -> None:
+    """Several protected regions in one field become one flag each."""
+    parser = build_parser()
+    form = Form("edit", registry(parser)["edit"])
+    qtbot.addWidget(form)
+    form.fields["project"].setText("p")
+    form.fields["protect"].setText("0.1,0.1,0.2,0.2 0.5,0.5,0.1,0.1")
+    argv = form.arguments()
+    assert argv[-4:] == [
+        "--protect",
+        "0.1,0.1,0.2,0.2",
+        "--protect",
+        "0.5,0.5,0.1,0.1",
+    ]
+    assert len(parser.parse_args(argv).protect) == 2
+    form.fields["protect"].setText("0.1,0.1,0.2")
+    with pytest.raises(ValueError):
+        form.arguments()
+
+
 def test_future_command(qtbot: QtBot) -> None:
     parser = argparse.ArgumentParser()
     future = parser.add_subparsers().add_parser("future")

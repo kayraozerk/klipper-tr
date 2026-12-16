@@ -157,13 +157,23 @@ class Form(QWidget):
                 continue
             if _is_path(action):
                 value = str(Path(value).expanduser())
-            values = [value] if action.nargs in (None, "?") else shlex.split(value)
+            repeated = isinstance(action, argparse._AppendAction)
+            values = (
+                shlex.split(value)
+                if repeated or action.nargs not in (None, "?")
+                else [value]
+            )
             if action.type:
                 try:
                     for item in values:
                         action.type(item)
                 except (ValueError, argparse.ArgumentTypeError) as exc:
                     raise ValueError(tr.INVALID.format(title)) from exc
+            if repeated:
+                # One flag per value: "a b" becomes --flag a --flag b.
+                for item in values:
+                    argv.extend((options[-1], item))
+                continue
             if options:
                 argv.append(options[-1])
             argv.extend(values)

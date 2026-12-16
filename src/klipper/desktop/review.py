@@ -16,12 +16,28 @@ from PySide6.QtWidgets import (
 )
 
 from klipper.captions import load_style
+from klipper.captions.style import available_styles
 from klipper.domain import Candidate, Project, Range
 
 from . import strings as tr
 from .home import title
 from .player import Player, Timeline, clock
 from .theme import button, label
+
+
+def fill_templates(box: QComboBox, current: str | None = None) -> None:
+    """List bundled and user templates, plus a saved template given by path."""
+    previous = box.currentData()
+    box.blockSignals(True)
+    box.clear()
+    for key in available_styles():
+        box.addItem(tr.CHOICES.get(key, key), key)
+    if current and box.findData(current) < 0:
+        box.addItem(Path(current).name, current)
+    # Restore the old choice silently so only a real change emits a signal.
+    box.setCurrentIndex(max(0, box.findData(previous)))
+    box.blockSignals(False)
+    box.setCurrentIndex(max(0, box.findData(current or "reels")))
 
 
 def media_format(style_id: str | None) -> str:
@@ -90,8 +106,7 @@ class Review(QWidget):
         self.question.clicked.connect(lambda: self.command.emit("review"))
         right.addWidget(self.question)
         self.style_box = QComboBox()
-        for key in ("reels", "sade"):
-            self.style_box.addItem(tr.CHOICES[key], key)
+        fill_templates(self.style_box)
         self.style_box.currentIndexChanged.connect(self.controls)
         right.addWidget(self.style_box)
         self.badge = label("", "alert")
@@ -186,9 +201,7 @@ class Review(QWidget):
             self.question.setChecked(
                 bool(state and state.candidate_id == c.id and state.include_question)
             )
-            self.style_box.setCurrentIndex(
-                max(0, self.style_box.findData(edit.style_id if edited else "reels"))
-            )
+            fill_templates(self.style_box, edit.style_id if edited else "reels")
             flags = [
                 f"⚠  {tr.WARNINGS.get(f.kind, f.kind)}   “{f.match}”" for f in c.flags
             ]

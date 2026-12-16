@@ -45,9 +45,13 @@ def video_name(video: Path) -> str:
 
 
 def project_folder(path: Path) -> Path:
-    """Accept a project folder or the output folder that holds `.klipper/`."""
+    """Resolve a project path the same way in the CLI and the desktop.
+
+    An output folder whose `.klipper/project.json` exists always means that
+    project, even if the folder itself also holds a `project.json`.
+    """
     path = path.expanduser().absolute()
     inner = path / PROJECT_FOLDER
-    if not (path / "project.json").exists() and (inner / "project.json").is_file():
+    if (inner / "project.json").is_file():
         return inner
     return path

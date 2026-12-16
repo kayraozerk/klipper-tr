@@ -12,10 +12,11 @@ import pytest
 from klipper import application, asr, render, store
 from klipper.application.recipe import prepare
 from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
+from klipper.captions import load_style
 from klipper.cli import main
 from klipper.domain import Range
 from klipper.media import find_tool, probe
-from klipper.media._frames import detect_lower_third
+from klipper.media._frames import detect_lower_third, display
 from klipper.render import RenderSpec
 
 ZOOM = "0.4,0.4,0.1898,0.6"  # 9:16 on 320x180, low enough to lift the band
@@ -198,7 +199,8 @@ def test_lower_third_lifts_captions(
     run_cli: Callable[..., int],
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    top = detect_lower_third(banded, Range(start_ms=5000, end_ms=46000))
+    interval = Range(start_ms=5000, end_ms=46000)
+    top = detect_lower_third(banded, interval, 0, display(banded, 0))
     assert top == pytest.approx(0.8, abs=0.02)
     folder = output / ".klipper"
     data = _edit(run_cli, capsys, str(output), "--crop", ZOOM)
@@ -295,3 +297,32 @@ def test_two_pass_loudnorm_reaches_minus_14(
     integrated, peak = _loudness(clip)
     assert integrated == pytest.approx(-14, abs=1)
     assert peak <= -0.5  # TP target -1.5 dBTP, with AAC encoding headroom
+
+
+def test_user_and_file_templates(
+    output: Path,
+    tmp_path: Path,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from klipper.captions.style import available_styles
+
+    bundled = (Path(load_style.__code__.co_filename).parent / "sablonlar").glob(
+        "reels.yaml"
+    )
+    text = next(bundled).read_text().replace("ad: reels", "ad: ulke-tv")
+    user = tmp_path / "settings" / "sablonlar"
+    user.mkdir(parents=True)
+    (user / "ulke-tv.yaml").write_text(text)
+    assert {"reels", "sade", "ulke-tv"} <= set(available_styles())
+    assert _edit(run_cli, capsys, str(output), "--style", "ulke-tv")["style"] == (
+        "ulke-tv"
+    )
+    custom = tmp_path / "marka.yaml"
+    custom.write_text(text.replace("y_konum: 0.72", "y_konum: 0.7"))
+    data = _edit(run_cli, capsys, str(output), "--style", str(custom))
+    assert data["style"] == str(custom)
+    assert load_style(data["style"]).altyazi.y_konum == 0.7
+    with pytest.raises(SystemExit):
+        run_cli("edit", str(output), "--style", "yok")
+    assert "Şablon bulunamadı" in capsys.readouterr().err

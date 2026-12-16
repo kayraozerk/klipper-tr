@@ -80,6 +80,18 @@ def project(value: str) -> Path:
     return project_folder(Path(value))
 
 
+def _style(value: str) -> str:
+    """Accept a template name or a YAML path, stored as an absolute path."""
+    from klipper.captions.style import available_styles, style_path
+
+    if value in available_styles():
+        return value
+    try:
+        return str(style_path(value))
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
 def _rect(value: str) -> NormalizedRect:
     parts = value.replace(";", ",").split(",")
     try:
@@ -172,7 +184,11 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Save the selection without encoding a context video",
     )
     review.add_argument(
-        "--style", choices=("reels", "sade"), help="Caption preset for this edit"
+        "--style",
+        type=_style,
+        metavar="TEMPLATE",
+        help="Caption template: a name (bundled: reels, sade; or a YAML in the "
+        "user's sablonlar folder) or a path to a .yaml file",
     )
     review.add_argument(
         "--expect-revision",
@@ -246,7 +262,11 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Discard caption corrections and use automatic captions",
     )
     edit.add_argument(
-        "--style", choices=("reels", "sade"), help="Caption preset for this edit"
+        "--style",
+        type=_style,
+        metavar="TEMPLATE",
+        help="Caption template: a name (bundled: reels, sade; or a YAML in the "
+        "user's sablonlar folder) or a path to a .yaml file",
     )
     edit.add_argument(
         "--expect-revision",

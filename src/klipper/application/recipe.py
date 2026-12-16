@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from klipper import captions, store
-from klipper.captions.layout import Token
+from klipper.captions.layout import Layout, Token
+from klipper.captions.track import _overlaps_protected_region
 from klipper.domain import Edit, Project, Transcript
 from klipper.media import probe
 from klipper.render import RenderSpec
@@ -60,7 +61,11 @@ def _track(
                 lines,
                 style.font.boyut,
                 len(cue.text) * 1000 / (cue.range.end_ms - cue.range.start_ms),
-                (),
+                ("protected_region",)
+                if _overlaps_protected_region(
+                    Layout(lines, style.font.boyut), style, regions
+                )
+                else (),
             )
         )
     return captions.CaptionTrack(edit.range, style, tuple(cues))
@@ -111,16 +116,8 @@ def prepare(folder: Path, project: Project) -> Recipe:
         vf_extra=f"ass=filename={_filter_path(subtitle)}:fontsdir={_filter_path(track.style.fontsdir)}",
         target_lufs=track.style.ses.lufs,
         layout=framing.layout,
-        crop=(
-            None
-            if framing.crop is None
-            else (
-                framing.crop.x,
-                framing.crop.y,
-                framing.crop.width,
-                framing.crop.height,
-            )
-        ),
+        crop=framing.pixels,
+        display=None if framing.pixels is None else framing.source_size,
         pad=track.style.renk.dolgu,
     )
     identity = spec.render_key + project.source_sha256 + digest(track.style.font.path)

@@ -3,6 +3,7 @@
 import hashlib
 import json
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
@@ -10,13 +11,14 @@ from klipper import store
 from klipper.captions.style import BOTTOM, HEIGHT, TOP, WIDTH, CaptionStyle
 from klipper.domain import Edit, NormalizedRect, Project, Range, Source
 from klipper.media import MediaError
-from klipper.media._frames import detect_lower_third, save_still
+from klipper.media._frames import Display, detect_lower_third, even, save_still
+from klipper.media._frames import display as probe_display
 
 CROP_ASPECT = 9 / 16
 ASPECT_TOLERANCE = 0.02
 MARGIN = 24  # Canvas pixels kept between captions and a lower third.
 _EPSILON = 1e-6
-_DETECTOR = "lower-third-v1"
+_DETECTOR = "lower-third-v2"
 
 FALLBACK = (
     "Kırpma korunan bölgeyi kesiyor; görüntünün tamamı sığdırılacak (fit). "
@@ -27,17 +29,69 @@ UNAVOIDABLE = (
     "Kaynakta alt bant algılandı; altyazı güvenli alanda banttan uzaklaşamıyor."
 )
 COVERS = "{} altyazı korunan bölgeyi örtüyor."
+BAD_CROP = (
+    "Kayıtlı kırpma 9:16 değil; görüntünün tamamı sığdırılacak (fit). "
+    "Kırpmayı yeniden kaydedin."
+)
+ROTATED = "Kaydın dönüşü 90°'nin katı değil; yalnız sığdırma (fit) kullanılabilir."
 
 
-def display_size(source: Source) -> tuple[int, int]:
-    """Return the oriented width and height that framing coordinates refer to."""
-    if source.rotation_deg % 180:
-        return source.height, source.width
-    return source.width, source.height
+def _from_source(source: Source) -> Display:
+    upright = source.rotation_deg % 90 == 0
+    width, height = source.width, source.height
+    if upright and source.rotation_deg % 180:
+        width, height = height, width
+    return Display(even(width), even(height), upright)
+
+
+@lru_cache(maxsize=32)
+def _probe(path: str, size: int, mtime: int, video_index: int) -> Display:
+    return probe_display(Path(path), video_index)
+
+
+def geometry(folder: Path, project: Project) -> Display:
+    """Return the project video's square-pixel, oriented size used for framing.
+
+    Framing coordinates, the 9:16 check, the preview still and the render all
+    use this one size, so a non-square-pixel (SAR) source is handled alike.
+    """
+    path = folder / project.source.path
+    try:
+        stat = path.stat()
+        return _probe(
+            str(path), stat.st_size, stat.st_mtime_ns, project.source.video_index
+        )
+    except (OSError, MediaError):
+        return _from_source(project.source)
+
+
+def snap(rect: NormalizedRect, width: int, height: int) -> tuple[int, int, int, int]:
+    """Turn a crop into the exact even-pixel 9:16 rectangle FFmpeg will cut.
+
+    This is the single rounding step: protected-region checks, previews and the
+    render all use its result. The height is kept, the width follows 9:16 and
+    the centre stays put within the frame.
+    """
+    h = min(height, even(rect.height * height))
+    w = even(h * CROP_ASPECT)
+    if w > width:
+        w = width
+        h = min(height, even(w / CROP_ASPECT))
+    centre_x = (rect.x + rect.width / 2) * width
+    centre_y = (rect.y + rect.height / 2) * height
+    x = min(width - w, max(0, even(centre_x - w / 2)))
+    y = min(height - h, max(0, even(centre_y - h / 2)))
+    return x, y, w, h
+
+
+def snapped(rect: NormalizedRect, width: int, height: int) -> NormalizedRect:
+    """Return the rounded crop of :func:`snap` in normalized coordinates."""
+    x, y, w, h = snap(rect, width, height)
+    return NormalizedRect(x=x / width, y=y / height, width=w / width, height=h / height)
 
 
 def default_crop(width: int, height: int) -> NormalizedRect:
-    """Return the largest centered 9:16 rectangle of an oriented source."""
+    """Return the largest centered 9:16 rectangle of a display-sized frame."""
     if width / height >= CROP_ASPECT:
         share = height * CROP_ASPECT / width
         return NormalizedRect(x=(1 - share) / 2, y=0, width=share, height=1)
@@ -46,7 +100,7 @@ def default_crop(width: int, height: int) -> NormalizedRect:
 
 
 def check_crop(rect: NormalizedRect, width: int, height: int) -> None:
-    """Require a 9:16 rectangle in source pixels, within a small tolerance."""
+    """Require a 9:16 rectangle in display pixels, within a small tolerance."""
     ratio = rect.width * width / (rect.height * height)
     if abs(ratio / CROP_ASPECT - 1) > ASPECT_TOLERANCE:
         raise ValueError(
@@ -69,7 +123,12 @@ def contains(outer: NormalizedRect, inner: NormalizedRect) -> bool:
 def picture(
     width: int, height: int, crop: NormalizedRect | None
 ) -> tuple[float, float, float, float]:
-    """Return the canvas pixel box (left, top, width, height) of the shown picture."""
+    """Return the canvas pixel box (left, top, width, height) of the shown picture.
+
+    A crop is scaled to fill the whole canvas.
+    """
+    if crop is not None:
+        return 0.0, 0.0, float(WIDTH), float(HEIGHT)
     shown_w = width * (crop.width if crop else 1)
     shown_h = height * (crop.height if crop else 1)
     scale = min(WIDTH / shown_w, HEIGHT / shown_h)
@@ -109,6 +168,12 @@ def place(style: CaptionStyle, band: tuple[float, float] | None) -> int | None:
     ``band`` is the band's top and bottom in canvas pixels. The anchor moves the
     shortest distance that keeps the full caption stack inside the safe area;
     a tie moves it up. Returns None when no clear position exists.
+
+    In a crop the band sits at the bottom of the canvas, so captions move up
+    above it. In fit, a 16:9 picture ends above the caption line: its band is
+    the bottom edge of the picture, and moving up would put captions over the
+    speaker's face. There the shorter way is down into the plain padding below
+    the picture, which is what this rule picks (manager decision, 2026-12-16).
     """
     anchor = style.anchor_y
     if band is None:
@@ -151,6 +216,8 @@ class Framing:
     source_size: tuple[int, int] = (16, 9)
     protected: tuple[NormalizedRect, ...] = field(default_factory=tuple)
     blocked: bool = False
+    pixels: tuple[int, int, int, int] | None = None
+    reason: str | None = None
 
     @property
     def fallback(self) -> bool:
@@ -168,7 +235,7 @@ class Framing:
         """Describe framing decisions in Turkish."""
         items = []
         if self.fallback:
-            items.append(FALLBACK)
+            items.append(self.reason or FALLBACK)
         if self.lower_third is not None:
             moved = self.anchor_y - self.template_anchor_y
             if moved:
@@ -199,7 +266,9 @@ def _band_cache(folder: Path, project: Project, interval: Range) -> Path:
     return folder / "cache" / "framing" / f"{name}.json"
 
 
-def lower_third(folder: Path, project: Project, interval: Range) -> float | None:
+def lower_third(
+    folder: Path, project: Project, interval: Range, shown: Display
+) -> float | None:
     """Detect a lower third in the clip once and remember it in the project cache."""
     cache = _band_cache(folder, project, interval)
     try:
@@ -207,7 +276,9 @@ def lower_third(folder: Path, project: Project, interval: Range) -> float | None
     except (OSError, ValueError, KeyError, TypeError):
         pass
     try:
-        top = detect_lower_third(folder / project.source.path, interval)
+        top = detect_lower_third(
+            folder / project.source.path, interval, project.source.video_index, shown
+        )
     except MediaError:
         return None  # A preview aid must never block editing or rendering.
     cache.parent.mkdir(parents=True, exist_ok=True)
@@ -224,17 +295,30 @@ def resolve(
     detect: bool = True,
 ) -> Framing:
     """Decide the effective layout, canvas regions and caption anchor of an edit."""
-    width, height = display_size(project.source)
-    crop = edit.crop_rect if edit.layout == "crop" else None
+    shown = geometry(folder, project)
+    width, height = shown.width, shown.height
     regions = tuple(edit.protected_regions)
-    if crop is not None and not all(contains(crop, region) for region in regions):
-        crop = None  # Never cut a logo or a guest: fall back to fit.
+    crop = pixels = reason = None
+    if edit.layout == "crop" and edit.crop_rect is not None:
+        if not shown.upright:
+            reason = ROTATED
+        else:
+            try:
+                check_crop(edit.crop_rect, width, height)
+            except ValueError:
+                reason = BAD_CROP  # e.g. saved by hand or for another source
+            else:
+                pixels = snap(edit.crop_rect, width, height)
+                crop = snapped(edit.crop_rect, width, height)
+                if not all(contains(crop, region) for region in regions):
+                    crop = pixels = None  # Never cut a logo or a guest.
+                    reason = FALLBACK
     mapped = tuple(
         rect
         for region in regions
         if (rect := to_canvas(region, width, height, crop)) is not None
     )
-    top = lower_third(folder, project, edit.range) if detect else None
+    top = lower_third(folder, project, edit.range, shown) if detect else None
     framing = Framing(
         requested=edit.layout,
         layout="crop" if crop is not None else "fit",
@@ -245,6 +329,8 @@ def resolve(
         template_anchor_y=style.anchor_y,
         source_size=(width, height),
         protected=regions,
+        pixels=pixels,
+        reason=reason,
     )
     anchor = place(style, framing.band())
     if anchor is None:
@@ -253,11 +339,17 @@ def resolve(
 
 
 def still(folder: Path, project: Project, at_ms: int) -> Path:
-    """Return a cached PNG of the oriented source frame at a source time."""
+    """Return a cached PNG of the project's video stream at a source time.
+
+    The frame has the same square-pixel, oriented proportions as :func:`geometry`.
+    """
     at_ms = max(0, min(at_ms, project.source.duration_ms - 1))
-    key = f"{project.source_sha256}:{project.source.video_index}:{at_ms}"
+    shown = geometry(folder, project)
+    key = f"{project.source_sha256}:{project.source.video_index}:{at_ms}:{shown}"
     name = hashlib.sha256(key.encode()).hexdigest()[:24]
     path = folder / "cache" / "frames" / f"{name}.png"
     if path.is_file():
         return path
-    return save_still(folder / project.source.path, at_ms, path)
+    return save_still(
+        folder / project.source.path, at_ms, path, project.source.video_index, shown
+    )

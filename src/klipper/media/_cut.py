@@ -23,9 +23,9 @@ LOUDNESS_RANGE = 11
 class RenderSpec:
     """Fit or fixed-crop recipe with zero-based track positions per media type.
 
-    ``crop`` is a normalized ``(x, y, width, height)`` rectangle of the oriented
-    source, used only with the crop layout. ``pad`` fills the 9:16 canvas around
-    the picture.
+    For the crop layout, ``display`` is the stream's square-pixel, oriented size
+    and ``crop`` an even ``(x, y, width, height)`` pixel rectangle within it; the
+    crop is scaled to fill the whole canvas. ``pad`` fills the fit canvas.
     """
 
     source: Path | str
@@ -38,8 +38,9 @@ class RenderSpec:
     vf_extra: str | None = None
     video_index: int = 0
     target_lufs: float | None = None
-    crop: tuple[float, float, float, float] | None = None
+    crop: tuple[int, int, int, int] | None = None
     pad: str = "#000000"
+    display: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "source", Path(self.source).absolute())
@@ -48,16 +49,22 @@ class RenderSpec:
             raise MediaError("Loudness target must be between -70 and -5 LUFS.")
         if self.layout not in ("fit", "crop"):
             raise MediaError("Layout must be fit or crop.")
-        if (self.layout == "crop") != (self.crop is not None):
-            raise MediaError("A crop rectangle is required only for the crop layout.")
+        if (self.layout == "crop") != (self.crop is not None) or (
+            (self.crop is None) != (self.display is None)
+        ):
+            raise MediaError("A crop needs its display size, and only in crop layout.")
         if self.crop is not None:
             x, y, w, h = self.crop
+            shown_w, shown_h = self.display
+            numbers = (x, y, w, h, shown_w, shown_h)
             if (
-                not (0 <= x and 0 <= y and 0 < w and 0 < h)
-                or x + w > 1 + 1e-9
-                or (y + h > 1 + 1e-9)
+                any(type(n) is not int or n < 0 or n % 2 for n in numbers)
+                or w < 2
+                or h < 2
+                or x + w > shown_w
+                or y + h > shown_h
             ):
-                raise MediaError("The crop rectangle must lie inside the frame.")
+                raise MediaError("The crop must be even pixels inside the frame.")
         if not re.fullmatch(r"#[0-9a-fA-F]{6}", self.pad):
             raise MediaError("Pad color must be #RRGGBB.")
         if len(self.size) != 2 or any(
@@ -74,6 +81,7 @@ class RenderSpec:
         # Defaults added after 0.4.0 stay out of the key so old recipes keep it.
         if self.crop is None:
             del payload["crop"]
+            del payload["display"]
         if self.pad.lower() == "#000000":
             del payload["pad"]
         if self.target_lufs is None:
@@ -161,21 +169,22 @@ def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
 
 
 def _picture(spec: "RenderSpec") -> str:
-    """Crop the oriented source if asked, then fit it on the padded canvas."""
+    """Fit the picture on the padded canvas, or crop it to fill the canvas."""
     width, height = spec.size
+    if spec.crop is not None:
+        shown_w, shown_h = spec.display
+        x, y, w, h = spec.crop
+        # Crop square display pixels on the 4:2:0 grid, exactly as checked.
+        return (
+            f"scale={shown_w}:{shown_h},setsar=1,crop={w}:{h}:{x}:{y},"
+            f"scale={width}:{height},setsar=1"
+        )
     # Autorotation runs before these filters, so DAR includes oriented pixels and SAR.
-    chain = (
+    return (
         f"scale=w='max(2,trunc(min({width},{height}*dar)/2)*2)'"
         f":h='max(2,trunc(min({height},{width}/dar)/2)*2)',"
         f"setsar=1,pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:0x{spec.pad[1:]}"
     )
-    if spec.crop is not None:
-        x, y, w, h = spec.crop
-        chain = (
-            f"crop=w='max(2,trunc(iw*{w}/2)*2)':h='max(2,trunc(ih*{h}/2)*2)'"
-            f":x='trunc(iw*{x})':y='trunc(ih*{y})',{chain}"
-        )
-    return chain
 
 
 def encode_fit(

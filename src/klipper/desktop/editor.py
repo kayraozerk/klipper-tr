@@ -37,15 +37,16 @@ from PySide6.QtWidgets import (
 
 from klipper import application
 from klipper.application import editing
+from klipper.application.framing import snapped
 from klipper.application.framing import still as source_still
 from klipper.captions.style import BOTTOM, HEIGHT, LEFT, RIGHT, TOP, WIDTH
-from klipper.domain import Range, Word
+from klipper.domain import NormalizedRect, Range, Word
 from klipper.media import MediaError
 
 from . import strings as tr
 from .forms import choose_path
 from .player import Player, clock
-from .review import media_format
+from .review import fill_templates, media_format
 from .theme import button, label
 
 _CONTEXT_MS = 30_000
@@ -132,9 +133,9 @@ Rect = tuple[float, float, float, float]
 
 def rect_text(rect: Rect) -> str:
     """Format a normalized rectangle exactly as `klipper edit` parses it."""
-    x, y, w, h = (round(v, 4) for v in rect)
+    x, y, w, h = (round(v, 6) for v in rect)
     w, h = min(w, 1.0), min(h, 1.0)
-    return f"{min(x, 1 - w):.4f},{min(y, 1 - h):.4f},{w:.4f},{h:.4f}"
+    return f"{min(x, 1 - w):.6f},{min(y, 1 - h):.6f},{w:.6f},{h:.6f}"
 
 
 def _contains(outer: Rect, inner: Rect) -> bool:
@@ -499,8 +500,7 @@ class Editor(QWidget):
         row = QHBoxLayout()
         row.addWidget(label(tr.TEMPLATE, "quiet"))
         self.template = QComboBox()
-        for key in ("reels", "sade"):
-            self.template.addItem(tr.CHOICES[key], key)
+        fill_templates(self.template)
         self.template.activated.connect(self.choose_template)
         row.addWidget(self.template)
         self.mode = label("", "quiet")
@@ -643,7 +643,7 @@ class Editor(QWidget):
         transcript = state.transcript
         ends = {s.word_ids[-1] for s in transcript.sentences if s.word_ids}
         self.words.show_words(transcript.words, edit.range, ends)
-        self.template.setCurrentIndex(max(0, self.template.findData(edit.style_id)))
+        fill_templates(self.template, edit.style_id)
         self.mode.setText(tr.MANUAL if state.manual else tr.AUTOMATIC)
         row = self.table.currentRow()
         self.table.blockSignals(True)
@@ -706,6 +706,13 @@ class Editor(QWidget):
     def preview_framing(self) -> None:
         """Redraw both views with the unsaved crop and regions."""
         view = self.source_view
+        if view.crop is not None:
+            # Show and send the even-pixel crop the render will really cut.
+            x, y, w, h = view.crop
+            w, h = min(w, 1.0), min(h, 1.0)
+            shown = NormalizedRect(x=min(x, 1 - w), y=min(y, 1 - h), width=w, height=h)
+            rect = snapped(shown, *view.source)
+            view.crop = (rect.x, rect.y, rect.width, rect.height)
         crop = view.crop if self.layout_box.currentData() == "crop" else None
         self.frame.show_framing(view.pixmap, crop, list(view.regions))
         self.region_count.setText(tr.REGIONS.format(len(view.regions)))
@@ -850,9 +857,7 @@ class Editor(QWidget):
         layout.addWidget(label(tr.TEMPLATE, "quiet"))
         template = QComboBox()
         template.setObjectName("template")
-        for key in ("reels", "sade"):
-            template.addItem(tr.CHOICES[key], key)
-        template.setCurrentIndex(max(0, template.findData(self.state.edit.style_id)))
+        fill_templates(template, self.state.edit.style_id)
         layout.addWidget(template)
         layout.addWidget(label(tr.TEMPLATE_NOTE, "quiet"))
         layout.addWidget(label(tr.FIELDS["output_dir"], "quiet"))
