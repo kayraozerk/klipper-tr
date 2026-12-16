@@ -5,6 +5,17 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket).
+
+### Fixed
+
+- Only one transcription job runs per project. A concurrent `transcribe`/`auto` on the same project exits with a Turkish "already running" message (or, when asked to wait, reuses the finished transcript), so two models can no longer race to link different transcripts.
+- Linking a transcript to its project (first link and `transcribe --force`) is crash-safe: both documents are recorded in a redo file first, and a process killed between the two writes is rolled forward by the next open or write. A transcript left unlinked by an interrupted v1.0 run is archived under `history/` instead of blocking the next run.
+- Desktop cancel stops the whole process group, including FFmpeg or Python grandchildren that ignore SIGINT or outlive the CLI, within 3 seconds (SIGINT, then SIGKILL after 1.5 s); the next run starts cleanly.
+- Lock conflicts (`BlockingIOError`, errno 35 on macOS) are reported in plain Turkish instead of raw "Resource temporarily unavailable" text.
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

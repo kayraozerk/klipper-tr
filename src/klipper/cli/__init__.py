@@ -164,6 +164,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _message(exc: BaseException) -> str:
+    """Turn a held lock (errno 35 on macOS, 11 on Linux) into a Turkish hint."""
+    if isinstance(exc, BlockingIOError):
+        from klipper.store import busy_message
+
+        return busy_message(exc.filename)
+    return str(exc)
+
+
 def main() -> int:
     """Parse Klipper's arguments and run the selected command."""
     parser = build_parser()
@@ -200,7 +209,7 @@ def main() -> int:
                     expected_revision=args.expect_revision,
                 )
         except (OSError, ValueError, RuntimeError, MediaError) as exc:
-            print(f"klipper {args.command}: {exc}", file=sys.stderr)
+            print(f"klipper {args.command}: {_message(exc)}", file=sys.stderr)
             return 1
         print(result.model_dump_json())
         return 0
@@ -227,7 +236,7 @@ def main() -> int:
             print("Interrupted. Run the same command to resume.", file=sys.stderr)
             return 130
         except (OSError, ValueError, RuntimeError, MediaError, ImportError) as exc:
-            print(f"Transcription failed: {exc}", file=sys.stderr)
+            print(f"Transcription failed: {_message(exc)}", file=sys.stderr)
             return 1
         return 0
 

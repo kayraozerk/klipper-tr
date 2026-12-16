@@ -7,6 +7,9 @@ import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
+# SIGINT first, SIGKILL for the whole group well inside a 3 s budget.
+GRACE_MS = 1500
+
 
 class Job(QObject):
     """Run one CLI invocation at a time, retaining arguments for retry."""
@@ -26,6 +29,9 @@ class Job(QObject):
         self.process.started.connect(self._started)
         self.timer = QTimer(self, singleShot=True)
         self.timer.timeout.connect(self._kill)
+        # The child leads a new session, so its pid is the group id; it is kept
+        # after the child exits so orphaned FFmpeg/Python grandchildren can be reaped.
+        self.group = 0
         self.args: list[str] = []
         self.running = False
         self.cancelled = False
@@ -39,6 +45,7 @@ class Job(QObject):
         self.running = True
         self.cancelled = False
         self.error = ""
+        self.group = 0
         self.buffers = [b"", b""]
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PYTHONUNBUFFERED", "1")
@@ -56,16 +63,16 @@ class Job(QObject):
             self._started()
 
     def _started(self) -> None:
-        if self.cancelled and self.process.processId():
+        self.group = self.group or self.process.processId()
+        if self.cancelled and self.group:
             self._signal(signal.SIGINT)
-            self.timer.start(2000)
+            self.timer.start(GRACE_MS)
 
     def _signal(self, sig: signal.Signals) -> None:
-        pid = self.process.processId()
-        if pid:
+        if self.group:
             try:
-                os.killpg(pid, sig)
-            except ProcessLookupError:
+                os.killpg(self.group, sig)
+            except (ProcessLookupError, PermissionError):
                 pass
 
     def _kill(self) -> None:
@@ -107,6 +114,10 @@ class Job(QObject):
         self, code: int, status: QProcess.ExitStatus = QProcess.ExitStatus.NormalExit
     ) -> None:
         self.timer.stop()
+        # Grandchildren that ignored SIGINT, or outlived a crashed CLI, still hold
+        # the group id; nothing of a finished job may keep running.
+        self._kill()
+        self.group = 0
         self._stdout()
         self._stderr()
         for channel in (0, 1):

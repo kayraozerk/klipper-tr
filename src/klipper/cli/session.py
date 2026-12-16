@@ -734,6 +734,8 @@ def _edit(folder: Path, args: argparse.Namespace) -> int:
 
 def _explain(exc: Exception) -> str:
     """Describe local errors in Turkish without raw errno text."""
+    if isinstance(exc, OSError) and exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+        return store.busy_message(exc.filename)
     if isinstance(exc, PermissionError):
         return (
             f"Erişim izni yok: {exc.filename or 'dosya'}. Klasör iznini kontrol edin."

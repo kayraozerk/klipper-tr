@@ -36,6 +36,17 @@ class Cancelled(Exception):
     """The caller requested a stop between cores."""
 
 
+class TranscriptionBusyError(RuntimeError):
+    """Another process is already transcribing this project."""
+
+
+_ASR_LOCK = ".asr.lock"
+BUSY = (
+    "Bu projede döküm zaten çalışıyor. O iş bitince aynı komutu tekrar "
+    "çalıştırın; tamamlanan bölümler yeniden kullanılır."
+)
+
+
 def _extract(
     source: Path, track: int, window: Range, wav: Path, *, language_sample: bool = False
 ) -> None:
@@ -226,9 +237,44 @@ def transcribe(
     allow_language_mismatch: bool = False,
     progress: Callable[[Progress], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    wait: float = 0.0,
+) -> Transcript:
+    """Run at most one recognition job per project, then link its transcript.
+
+    A concurrent call waits up to ``wait`` seconds and then rereads the
+    transcript, so it reuses the winner's result instead of recognizing again.
+    """
+    offline()
+    folder = Path(folder)
+    store.open_project(folder)  # fail on a missing project before creating a lock
+    try:
+        with store.file_lock(folder / _ASR_LOCK, timeout=wait):
+            return _transcribe(
+                folder,
+                adapter,
+                language=language,
+                force=force,
+                allow_language_mismatch=allow_language_mismatch,
+                progress=progress,
+                cancelled=cancelled,
+            )
+    except store.LockBusyError as error:
+        if error.filename != str(folder / _ASR_LOCK):
+            raise
+        raise TranscriptionBusyError(BUSY) from None
+
+
+def _transcribe(
+    folder: Path,
+    adapter: Adapter | None,
+    *,
+    language: str,
+    force: bool,
+    allow_language_mismatch: bool,
+    progress: Callable[[Progress], None] | None,
+    cancelled: Callable[[], bool] | None,
 ) -> Transcript:
     """Resume saved windows and link the immutable transcript when complete."""
-    offline()
     project = store.open_project(folder)
     track = project.source.audio_index
     if track is None:
@@ -298,11 +344,5 @@ def transcribe(
         words=words,
         sentences=sentences(words),
     )
-    if existing is not None:
-        store.replace_transcript(folder, project, transcript)
-        return transcript
-    if store.open_project(folder) != project:
-        raise store.ProjectConflictError("Project changed during transcription. Retry.")
-    store.save_transcript(folder, transcript)
-    store.save_project(folder, project.model_copy(update={"cache_key": key}))
+    store.publish_transcript(folder, project, transcript)
     return transcript
