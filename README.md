@@ -10,7 +10,7 @@
 
 Klipper aims to turn long Turkish broadcasts into captioned vertical clips on your own computer.
 
-**v0.5.0** — a Turkish desktop app (`klipper gui`) and the `klipper auto` command turn a Turkish recording into captioned vertical clips
+**v0.6.0** — a Turkish desktop app (`klipper gui`) and the `klipper auto` command turn a Turkish recording into captioned vertical clips
 on Apple Silicon, fully offline after a one-time model download. Watch every
 clip before sharing it, because `auto` approves clips automatically.
 
@@ -57,8 +57,7 @@ Klipper does not publish clips. Use recordings you own or have permission to edi
 | v0.3.0 | Clip suggestions in the CLI, `klipper auto`, pilot measurements | Released |
 | v0.4.0 | Desktop app + audio safeguards | Released |
 | v0.5.0 | Desktop editing (Düzelt view, `klipper edit`) | Released |
-| v0.6 | Framing modes and templates | Next |
-| v1.0 | Stable release | Planned |
+| v0.6.0 | Fixed 9:16 crop, protected regions, two-pass loudnorm, user templates | Released |
 | v1.0 | Stable release | Planned |
 
 ## Install from source

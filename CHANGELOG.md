@@ -5,16 +5,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-16
+## [0.6.0] - 2026-12-16
 
 ### Added
 
-- Desktop **Düzelt** view with Time, Captions and Framing tabs, a revision and "Onay gerekli" badge, optional quick proof after each correction, full proof on approve, and an export dialog (⌘E) with template, folder and `_2` name preview, followed by a prefilled measurement form.
-- `klipper edit`: show a candidate's edit and caption status, move boundaries by words (`--start-word`, `--end-word`), seat `--start`/`--end` on word or sentence boundaries (`--snap`), replace caption text, edit, split and merge cues, reset captions, switch the caption preset and add terms to the recognition vocabulary. Corrections never re-run ASR; each content change raises the revision and drops approval.
-- `proof`, `approve`, `export` and `edit` accept optional `--candidate` and `--expect-revision N` checks. The desktop always sends them, so a screen that is out of date is rejected ("Proje başka yerde değişti, yeniden yükleyin.") and reloaded instead of approving or exporting another candidate.
-- Moving a clip boundary keeps corrected captions: cues at the edge are trimmed with their text, cues outside the range are kept in the new optional `edit.hidden_cues` field and return when the boundary moves back. A trimmed cue that is later edited, split or merged stays as edited. Saving unchanged text, including unchanged automatic captions, does not raise the revision, drop approval or count as an edit.
-- The review screen's selection, proof and approval steps also send the revision on screen (`review --expect-revision N --json-progress`), and reload when the project changed elsewhere.
-- `klipper export --dry-run` prints the collision-free file name an export would use.
 - Fixed 9:16 crop framing (in square display pixels, after autorotation; non-square-pixel sources are converted first, and the crop fills the canvas): `klipper edit --frame fit|crop`, `--crop X,Y,W,H` (normalized to the oriented source, 9:16 in source pixels within 2 %, centered by default) and protected regions (`--protect X,Y,W,H`, repeatable, `--clear-protect`). A crop that cuts a protected region (logo, guest) falls back to fit with a warning. Framing changes never re-run ASR; they raise the revision and drop approval. `edit --json-progress` reports a `frame` object, and the export receipt records the applied framing.
 - Desktop Kadraj tab: a real source frame with a draggable, wheel-resizable 9:16 crop, protected-region drawing, a live 9:16 result preview with the Reels safe area and caption line, and fallback warnings. Every action runs `klipper edit`.
 - Crops are rounded once to an even-pixel 9:16 rectangle; protected-region checks, previews and FFmpeg all use that same rectangle. A saved crop that is not 9:16, or a source rotated by a non-multiple of 90°, renders as fit with a warning. Preview stills and lower-third detection read the project's own video stream.
@@ -28,13 +22,31 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- The desktop format label reads the loudness target from the selected caption template. The candidate list no longer shows a horizontal scroll bar.
 - Loudness normalization runs in two passes (measure, then apply the measured values, with a check of the result) at the template's `ses.lufs` (-14 LUFS) and a -1.5 dBTP true-peak limit. Output now lands within ±1 LU of the target, verified with `ebur128` in tests. Recipes with a loudness target get a new render key, so proofs made before this change must be rendered again before approval.
 - The fit padding color comes from the template's `renk.dolgu` (both bundled templates keep black).
 - Protected regions are stored in source coordinates and mapped to the 9:16 canvas for caption overlap warnings ("N altyazı korunan bölgeyi örtüyor").
 - NumPy is now a direct dependency.
 - Render keys compare file paths in Unicode NFC form, so a proof made by one process (e.g. the desktop's command runner, which may receive a decomposed `çıktılar` path on macOS) matches the same recipe in another.
 - A crop that starts at the left or top edge keeps x=0 / y=0.
+
+### Upgrade notes
+
+- Full proofs made with 0.5.0 must be rendered again before approval or export (new loudness pass and render key); the desktop shows "Yeniden prova gerekli". Projects and transcripts open unchanged and ASR is not re-run.
+
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- Desktop **Düzelt** view with Time, Captions and Framing tabs, a revision and "Onay gerekli" badge, optional quick proof after each correction, full proof on approve, and an export dialog (⌘E) with template, folder and `_2` name preview, followed by a prefilled measurement form.
+- `klipper edit`: show a candidate's edit and caption status, move boundaries by words (`--start-word`, `--end-word`), seat `--start`/`--end` on word or sentence boundaries (`--snap`), replace caption text, edit, split and merge cues, reset captions, switch the caption preset and add terms to the recognition vocabulary. Corrections never re-run ASR; each content change raises the revision and drops approval.
+- `proof`, `approve`, `export` and `edit` accept optional `--candidate` and `--expect-revision N` checks. The desktop always sends them, so a screen that is out of date is rejected ("Proje başka yerde değişti, yeniden yükleyin.") and reloaded instead of approving or exporting another candidate.
+- Moving a clip boundary keeps corrected captions: cues at the edge are trimmed with their text, cues outside the range are kept in the new optional `edit.hidden_cues` field and return when the boundary moves back. A trimmed cue that is later edited, split or merged stays as edited. Saving unchanged text, including unchanged automatic captions, does not raise the revision, drop approval or count as an edit.
+- The review screen's selection, proof and approval steps also send the revision on screen (`review --expect-revision N --json-progress`), and reload when the project changed elsewhere.
+- `klipper export --dry-run` prints the collision-free file name an export would use.
+
+### Changed
+
+- The desktop format label reads the loudness target from the selected caption template. The candidate list no longer shows a horizontal scroll bar.
 
 ### Upgrade notes
 
@@ -131,7 +143,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables.
 - Captions keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px and skip punctuation when highlighting speech.
 
-[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.2.0...v0.3.0
