@@ -168,3 +168,107 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
             yield "olumsuzluk", match[0]
         if _ADVICE.fullmatch(word) or _is_imperative(word, index == len(words) - 1):
             yield "tavsiye", match[0]
+
+
+# --- Argument cues (rule path) ---------------------------------------------
+# Words that state a claim, a requirement or a verdict. Topic words are left
+# out on purpose: they would only fit one recording.
+_THESIS_WORD = re.compile(
+    r"lazım|zorunda\w*|şart\w*|gerek(?:ir|iyor|li|lidir|mez|miyor)?\w*|önemli\w*|"
+    r"mutlaka|olamaz\w*|yetmez|yetmiyor|çalışmaz|çalışmıyor|demek(?:tir)?|eşittir|"
+    r"kesinlikle|asla|yeterli\w*|yanlış|doğru(?:su|dur)?"
+)
+_DIRECTIVE = re.compile(
+    r".{2,}(?:[ae]c[ae]ks[ıi]n(?:[ıi]z)?|m[ae]y[ıi]n|m[ae]l[ıi](?:s[ıi]n(?:[ıi]z)?|y[ıi]z)?)"
+)
+# Second person plural imperatives that state advice: okuyun, bilin, olun.
+_PLURAL_IMPERATIVE = re.compile(
+    r"(?:bil|ol|oku|tanı|başar|ver|ed|yap|dene|düşün|gir|seç|sev|çalış|koru|"
+    r"unut|hatırla|öğren|sor|dinle|izle|kur|başla|bırak|al|üret)"
+    r"(?:[ıiuü]n|y[ıiuü]n)(?:uz|iz)?"
+)
+_ENUMERATION = re.compile(
+    r"^\s*(?:bir|iki|üç|dört|beş|birinci|ikinci|üçüncü|dördüncü|beşinci)\s*[,:]",
+    re.IGNORECASE,
+)
+_CUE = re.compile(
+    r"^(?:şimdi|peki|bakın bir örnek|bir örnek vereyim|ben kısaca|ben kendi|"
+    r"gelelim|dolayısıyla|o zaman önünüzde|ve benim şöyle bir|son olarak|ilk olarak|"
+    r"bir de şunu|özetleyelim|özetle|konumuz|bugünkü konumuz)\b"
+)
+_CLOSING = re.compile(
+    r"^(?:sonuç olarak|sonuçta|özetle|kısacası|dolayısıyla|bu nedenle|bu yüzden|"
+    r"o yüzden|o zaman|demek ki|netice itibarıyla|işte bu yüzden)\b"
+)
+_PAST = re.compile(
+    r".{2,}(?:[dt][ıiuü](?:m|k|n|n[ıiuü]z|l[ae]r)?|m[ıiuü]ş(?:t[ıiuü])?|"
+    r"[ıiuü]?yor(?:du|dum|duk|lar|dular)?)"
+)
+_STORY_OPENING = re.compile(
+    r"^(?:bir gün|çocukken|hatırlıyorum|ben (?:kısaca|kendi)|babam|annem|"
+    r"o dönemde|o zamanlar|yıllar önce)\b"
+)
+STOPWORDS = frozenset(
+    "ve bir bu şu o da de ki mi mı mu mü ne ben sen siz biz onu bunu için ile ama "
+    "gibi çok daha en yani işte şey kardeşim arkadaşlar bakın evet hayır olarak var "
+    "yok değil zaten diye sonra şimdi böyle öyle kadar her hiç ya ise hani bile "
+    "olmak olur oldu olan olarak olacak olsun onlar bunlar şunlar sizin bizim benim "
+    "onun bunun çünkü eğer artık tabii elbette aslında".split()
+)
+
+
+def thesis_strength(text: str) -> float:
+    """Score how strongly a sentence states a claim (0, 1 or 2)."""
+    hits = sum(
+        bool(
+            _THESIS_WORD.fullmatch(word)
+            or _DIRECTIVE.fullmatch(word)
+            or _PLURAL_IMPERATIVE.fullmatch(word)
+            or _IMPERATIVE.fullmatch(word)
+        )
+        for word in tokens(text)
+    )
+    return float(min(hits, 2))
+
+
+def enumerates(text: str) -> bool:
+    """Recognize a numbered point such as 'İki, ...'."""
+    return bool(_ENUMERATION.match(normalize("NFC", text)))
+
+
+def discourse_cue(words: tuple[str, ...]) -> bool:
+    """Recognize a spoken transition that opens a new point."""
+    joined = " ".join(words)
+    return bool(_CUE.match(joined) or _SECTION_START.match(joined))
+
+
+def closes_argument(words: tuple[str, ...]) -> bool:
+    """Recognize a sentence that draws a conclusion."""
+    return bool(_CLOSING.match(" ".join(words)))
+
+
+def narrates(words: tuple[str, ...]) -> bool:
+    """Recognize a narrative sentence (past or storytelling present tense)."""
+    return bool(words) and bool(_PAST.fullmatch(words[-1]))
+
+
+def opens_story(words: tuple[str, ...]) -> bool:
+    """Recognize the opening of an anecdote."""
+    return bool(_STORY_OPENING.match(" ".join(words)))
+
+
+def has_number(words: tuple[str, ...]) -> bool:
+    """Check for digits, which v1.0 rewarded and the argument path does not."""
+    return any(word.isdigit() for word in words)
+
+
+def stems(words: tuple[str, ...]) -> tuple[str, ...]:
+    """Reduce content words to five-letter stems for cohesion and repetition."""
+    return tuple(
+        word[:5]
+        for word in words
+        if len(word) > 2
+        and word not in STOPWORDS
+        and not word.isdigit()
+        and not _THESIS_WORD.fullmatch(word)
+    )

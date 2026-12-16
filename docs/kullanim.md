@@ -67,7 +67,7 @@ Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te
 1. Dosyayı açın. İsterseniz iki tutamacı sürükleyerek konuk bölümünü seçin veya `10:00-25:00` gibi bir aralık yazın. Bu seçim yalnızca **Projeyi aç / adım adım** akışında geçerlidir.
 2. **Projeyi aç / adım adım**, **Döküm oluştur** ve **Adayları bul** düğmelerini sırayla kullanın. Her işlemin tamamlanmasını bekleyin.
 3. Listeden veya zaman çizelgesinden bir aday seçin. Sağda puan bileşenlerini ve uyarıyı tetikleyen ifadeleri inceleyin. **10 sn öncesi** ve **10 sn sonrası** kaydın sınırlarına kadar oynatır. Adaya dönmek için satırına yeniden tıklayın.
-4. **Soruyu dahil et** seçimi süreyi yeniden denetler. Soru eklendiğinde 30–60 saniye sınırı aşılırsa önceki aralık korunur. **Reddet** bu bilgisayardaki inceleme listesinde adayı işaretler. **Geri al** ile yeniden değerlendirebilirsiniz. Bu işaret otomatik seçimi değiştirmez.
+4. **Soruyu dahil et** seçimi süreyi yeniden denetler. Soru eklendiğinde 15–180 saniye sınırının dışına çıkılırsa önceki aralık korunur. **Reddet** bu bilgisayardaki inceleme listesinde adayı işaretler. **Geri al** ile yeniden değerlendirebilirsiniz. Bu işaret otomatik seçimi değiştirmez.
 5. Altyazı şablonunu seçin. **Prova** ile hızlı önizlemeyi oynatın. **Onayla** tam çözünürlükte prova oluşturur ve doğrulanan sürümü onaylar. **Dışa aktar** onaylı dosyayı altyazı ve makbuzuyla kaydeder.
 6. **Ölçüm** penceresinde klibin kullanılıp kullanılmadığını, düzeltme sayısını ve aktif çalışma süresini girin. **Ölçümü kaydet** proje klasöründeki `olcum.csv` dosyasına bir satır ekler.
 
@@ -75,7 +75,7 @@ Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te
 
 **Adaylar** ekranında bir aday seçip **Düzelt** düğmesine basın. Seçim kaydedilir ve **Düzelt** sekmesi açılır. Bu ekrandaki her düğme arka planda `klipper edit` komutunu çalıştırır. Aynı düzeltmeyi terminalden de yapabilirsiniz. Her düzeltme proje revizyonunu bir artırır ve onayı düşürür. Üstte **Onay gerekli** rozeti görünür; dışa aktarmadan önce yeniden **Onayla** gerekir. Onaylı prova, güncel render tarifine artık uymuyorsa (ör. ses normalleştirmesi değiştiyse) rozet **Yeniden prova gerekli** olur ve dışa aktarma kapanır; **Onayla** ile yeni tam prova alın.
 
-- **Zaman**: Başlangıç ve bitiş için **− kelime** / **+ kelime** düğmeleri sınırı bir kelime kaydırır. Dökümde bir kelimeye tıklayınca, seçili sınır (başlangıç veya bitiş) o kelimeye oturur. **Cümle sınırına oturt** işaretliyse cümlenin başına veya sonuna oturur. Alt (⌥) tuşuyla tıklamak tıklanan noktadan serbest keser. Cümle ortasındaki kesimler ⚠ ile, süre 30–60 sn hedefine göre ✓/✗ ile gösterilir.
+- **Zaman**: Başlangıç ve bitiş için **− kelime** / **+ kelime** düğmeleri sınırı bir kelime kaydırır. Dökümde bir kelimeye tıklayınca, seçili sınır (başlangıç veya bitiş) o kelimeye oturur. **Cümle sınırına oturt** işaretliyse cümlenin başına veya sonuna oturur. Alt (⌥) tuşuyla tıklamak tıklanan noktadan serbest keser. Cümle ortasındaki kesimler ⚠ ile, süre 15–180 sn sınırına göre ✓/✗ ile gösterilir (tercihen 90 sn'ye kadar).
 - **Altyazı**: Tabloda her altyazının zamanı, metni ve durumu yer alır: ✗ taşma güvenli alana sığmayan satırı, ⚠ hız okuma hızı aşımını gösterir. Satırı seçin, metni düzeltip **Metni kaydet** ile kaydedin. Yeni satır, altyazıyı iki satıra böler. **Böl** imlecin bulunduğu kelimeden ikiye ayırır. **Sonrakiyle birleştir** iki altyazıyı birleştirir. **Bul / Değiştir** bütün altyazılarda uygulanır. **Sözlüğe ekle** doğru yazımı sonraki dökümlerde kullanılmak üzere kullanıcı sözlüğüne (`names.txt`) ekler. Metin düzeltmeleri dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. **Otomatik altyazıya dön** düzeltmeleri siler. Şablon (Reels/Sade) da bu sekmeden değiştirilebilir.
 - **Kadraj**: **Kadraj modu** listesinden **Sığdır (fit)** (varsayılan, görüntünün tamamı düz renk dolguyla 9:16 çerçeveye sığar) veya **Sabit 9:16 kırpma** seçilir. Solda kaynağın bir karesi görünür. Kırpmada 9:16 dikdörtgeni fareyle sürükleyin, tekerlekle büyütüp küçültün. Logo veya konuğu korumak için **Korunan bölge çiz** düğmesine basıp kare üzerinde dikdörtgen çizin; **Son bölgeyi sil** ve **Bölgeleri temizle** düzeltir. **Kadrajı kaydet** kırpmayı ve bölgeleri tek revizyonda kaydeder. Kırpma korunan bir bölgeyi keserse (bölge dikdörtgenin dışında kalırsa) klip otomatik olarak sığdırılır ve ⚠ uyarısı görünür. Sağdaki 9:16 önizleme sonucu, Instagram Reels güvenli alanını ve altyazı konumunu gösterir. Kaynağın alt %25'inde sabit, yüksek kontrastlı bir alt bant (lower third) algılanırsa altyazı banttan uzaklaştırılır. Kırpmada bant tuvalin altında kalır, altyazı bandın **üstüne** çıkar. Sığdırmada (fit) 16:9 görüntü altyazı çizgisinin üstünde biter ve bant görüntünün alt kenarındadır. Burada yukarı çıkmak altyazıyı konuşanın yüzüne taşırdı, bu yüzden altyazı görüntünün **altındaki** düz dolguya iner. Her iki durumda da güvenli alan içindeki en kısa yol seçilir. Kadraj değişikliği dökümü yeniden çalıştırmaz; revizyonu artırır ve onayı düşürür.
 
@@ -106,7 +106,7 @@ Sözlüğe eklenen terim sonraki dökümlerin girdisine girer. Bu nedenle aynı 
 
 ### Araçlar ve kısayollar
 
-**Araçlar** panelindeki listeden komutu seçin, yıldızlı alanları doldurun ve **Çalıştır** düğmesine basın. **Komut yardımı** özgün CLI yardımını günlükte gösterir. Örneğin **auto** formunda çıktı klasörünü, modeli ve klip sayısını seçebilirsiniz. Burada boş alanlar komutun kendi varsayılanlarını kullanır. Aynı kayıt için mevcut projeye devam edilirken ilk izinler korunur. İzinler değiştiyse **yeni proje** seçeneğini (`--fresh`) kullanın.
+**Araçlar** panelindeki listeden komutu seçin, yıldızlı alanları doldurun ve **Çalıştır** düğmesine basın. **Komut yardımı** özgün CLI yardımını günlükte gösterir. Örneğin **auto** formunda çıktı klasörünü, modeli, en fazla klip sayısını (boş: Otomatik) ve hassasiyeti seçebilirsiniz. Burada boş alanlar komutun kendi varsayılanlarını kullanır. Aynı kayıt için mevcut projeye devam edilirken ilk izinler korunur. İzinler değiştiyse **yeni proje** seçeneğini (`--fresh`) kullanın.
 
 | Kısayol | İşlem |
 | --- | --- |
@@ -129,7 +129,7 @@ Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anlar�
 
 **Çıktılar nereye gider?** Varsayılan çıktı kökü deponun içindeki `çıktılar/` klasörüdür. Örneğin `Şehir Röportajı.mp4` için `çıktılar/Şehir Röportajı/` açılır. Türkçe harfler ve boşluklar korunur. Uzantı ile dosya adında kullanılamayan karakterler çıkarılır. `project.json`, döküm, önbellek ve provalar video klasörünün içindeki gizli `.klipper/` dizininde tutulur. Çıktı kökünü `--out` veya `KLIPPER_OUTPUT_DIR` ile ayarlayabilirsiniz. Depo bulunamazsa varsayılan `~/Movies/Klipper` olur.
 
-Her klip için üç dosya oluşur. İlk klibin dosyaları `c1.mp4`, `c1.srt` ve `c1.json` adını alır. Sonraki klipler `c2` ve `c3` ile başlar.
+Her klip için üç dosya oluşur. İlk klibin dosyaları `c1.mp4`, `c1.srt` ve `c1.json` adını alır. Sonraki klipler `c2`, `c3`… ile devam eder; numara klibin konuşmadaki sırasıdır.
 
 - `.mp4`: altyazılı, 1080×1920 dikey klip. Ses iki geçişte (ölç → uygula) -14 LUFS'a, gerçek tepe -1,5 dBTP sınırıyla normalleştirilir. Hedef şablondaki `ses.lufs` değeridir; sığdırma dolgusu `renk.dolgu`, yazı tipi, renkler ve altyazı yüksekliği (`altyazi.y_konum`) de şablondan gelir.
 - `.srt`: klibin altyazı dosyası. Zamanlar sıfırdan başlar; başka bir programda altyazıyı düzenlemek veya yüklemek için kullanılır.
@@ -178,14 +178,18 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 
 | Seçenek | Ne yapar |
 | --- | --- |
-| `--max 1` | En fazla kaç klip üretileceğini belirler (1, 2 veya 3; varsayılan 3). |
+| `--max 5` | Klip sayısına üst sınır koyar (1 veya daha büyük tam sayı). Verilmezse **Otomatik**: eşiği geçen her ana argüman için bir klip. Klipper daha az argüman bulursa daha az, hiç bulamazsa 0 klip üretir ve nedenini yazar. `auto`, `suggest` ve `bench` aynı kuralı kullanır. |
+| `--sensitivity balanced` | Bir bölümün argüman sayılması için gereken güven: `selective` (Seçici, daha az ve daha emin), `balanced` (Dengeli, varsayılan), `generous` (Cömert, daha çok aday). |
+| `--yes` | Tahmini render süresi 10 dakikayı aşınca sorulan onayı önceden verir. Terminalde Klipper sorar; betiklerde ve masaüstünde bu bayrak gerekir. |
 | `--out ~/Desktop/klipler` | Video klasörlerini bu kökün altında açar. |
 | `--fresh` | Aynı kayıt için numaralı bir klasörde yeni proje başlatır. |
 | `--model mlx-community/whisper-small-mlx` | Başka bir Hugging Face modeli kullanır (varsayılan: `mlx-community/whisper-large-v3-turbo`). Küçük (small) modeller hızlıdır ama sayılarda ve adlarda daha çok hata yapar. Modeli önce 3. bölümdeki gibi indirmeniz gerekir. |
-| `--no-use-permission` | Kaydın sahibinin bu klibin kullanımına izin vermediğini işaretler (varsayılan: izin var). |
+| `--use-permission` | Kaydın sahibinin bu klibin kullanımına izin verdiğini işaretler. v1.1'den beri varsayılan **hayır** (masaüstüyle aynı); eski betiklerinize bu bayrağı ekleyin. |
 | `--demo-permission` | Klibin tanıtımlarda kullanılmasına izin verildiğini işaretler (varsayılan: hayır). |
 
-Örnek: `uv run klipper auto ~/Desktop/video.mp4 --max 1 --out ~/Desktop/klipler`
+Örnek: `uv run klipper auto ~/Desktop/video.mp4 --max 5 --use-permission --out ~/Desktop/klipler`
+
+Klip süresi tercihen 15–90 saniyedir. Bir argümanın kurulumu ve sonucu 90 saniyeye sığmıyorsa klip 180 saniyeye kadar uzayabilir; adayın gerekçesinde "Uzun (…): …" satırı nedenini gösterir. 180 saniyeden uzun klip üretilmez. Adayların başlığı, anahtar cümlesi ve güveni `.klipper/cache/selection.json` dosyasında tutulur; `project.json` biçimi v1.0 ile aynı kalır. Devam eden bir `auto`, aynı render tarifine sahip klibi yeniden yazmaz; sıra veya üst sınır değişse de çift dosya oluşmaz. Üst sınırı düşürdüğünüzde elle düzelttiğiniz aday listede kalır ve düzeltmeleri kaybolmaz.
 
 ## 8. Elle akış
 

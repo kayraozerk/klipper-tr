@@ -269,3 +269,35 @@ def test_file_lock_waits_for_release(tmp_path):
         with pytest.raises(BlockingIOError):
             with store.file_lock(path, timeout=0.15):
                 pass
+
+
+def test_v1_project_opens_and_saves_after_new_selection(tmp_path, documents):
+    """A v1.0 project/transcript pair survives the v1.1 selection unchanged in shape."""
+    from klipper.application import session
+
+    project, transcript = documents
+    store.save_transcript(tmp_path, transcript)
+    store.save_project(tmp_path, project)
+    before = (tmp_path / "transcript.json").read_bytes()
+
+    result = session.suggest(tmp_path)
+
+    assert result is not None and result.candidates == []
+    saved = store.open_project(tmp_path)
+    # The hand-edited v1.0 candidate keeps its edit even though the new
+    # selector does not propose it again.
+    assert saved.edit is not None and saved.edit.candidate_id == "c1"
+    assert saved.edit.cues == project.edit.cues
+    assert [c.id for c in saved.candidates] == ["c1"]
+    assert (tmp_path / "transcript.json").read_bytes() == before
+    raw = json.loads((tmp_path / "project.json").read_bytes())
+    schema = json.loads(
+        (FIXTURES.parents[1] / "docs" / "schema" / "project.v1.json").read_bytes()
+    )
+    assert raw["schema_version"] == 1
+    assert set(raw) <= set(schema["properties"])
+    candidate_fields = set(schema["$defs"]["Candidate"]["properties"])
+    assert all(set(c) <= candidate_fields for c in raw["candidates"])
+    assert Project.model_validate_json((tmp_path / "project.json").read_bytes())
+    cache = session.read_selection(tmp_path)
+    assert cache["version"] == 1 and cache["selector"] == "rules"

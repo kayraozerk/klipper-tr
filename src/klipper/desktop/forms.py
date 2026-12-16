@@ -89,10 +89,10 @@ class Form(QWidget):
                     field.setCurrentIndex(max(0, field.findData(str(action.default))))
             else:
                 field = QLineEdit()
-                if (
-                    action.type is int
-                    or getattr(action.type, "__name__", "") == "_count"
-                ):
+                if action.type is int or getattr(action.type, "__name__", "") in {
+                    "_count",
+                    "_limit",
+                }:
                     field.setValidator(QIntValidator(field))
                 elif action.type is float or getattr(action.type, "__name__", "") in {
                     "_minutes",

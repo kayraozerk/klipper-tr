@@ -1,0 +1,18 @@
+{
+  "recording": "Özgür Demirtaş, \"Gelecek kaygısı\" (21:01), mlx-whisper large-v3-turbo transcript",
+  "note": "Development sample only: the rule cues were written while reading this transcript. The transcript itself is not stored in the repository; set KLIPPER_GOLD_DEMIRTAS to its transcript.json. Sentence numbers are 1-based. Gold list by Claude B (2026-12-16), not yet second-read.",
+  "arguments": [
+    {"id": "G1", "title": "Gençler statükocu değil: geçmişi bilmek değil, yazmak", "kind": "tez", "weight": 2, "first": 12, "last": 35, "keys": [13, 24]},
+    {"id": "G2", "title": "Gelecek kaygısının üç nedeni; yükleri tek tek kaldır", "kind": "tez", "weight": 3, "first": 44, "last": 63, "keys": [50, 54, 59]},
+    {"id": "G3", "title": "Kolay değil ama nasıl yapılacağı belli", "kind": "tez", "weight": 2, "first": 65, "last": 76, "keys": [72, 76]},
+    {"id": "G4", "title": "Çoban babanın hikâyesi ve İnönü teklifini reddetmesi", "kind": "anekdot", "weight": 2, "first": 77, "last": 135, "keys": [81, 133]},
+    {"id": "G5", "title": "Dışarıdan verilen motivasyon çalışmaz", "kind": "tez", "weight": 3, "first": 143, "last": 164, "keys": [148, 161]},
+    {"id": "G6", "title": "Liseye sonuncu girdi, her yıl birinci oldu", "kind": "anekdot", "weight": 1, "first": 168, "last": 181, "keys": [174, 180]},
+    {"id": "G7", "title": "Bilinçli tercih yapılamıyor; okul başarısı hayat başarısı değil", "kind": "tez", "weight": 2, "first": 194, "last": 228, "keys": [199, 226]},
+    {"id": "G8", "title": "Kimse sana tepsiyle sunmayacak: üç seçenek", "kind": "tez", "weight": 3, "first": 233, "last": 249, "keys": [245, 249]},
+    {"id": "G9", "title": "Fatih bugün doğsa bugünün doğrusunu yapardı", "kind": "tez", "weight": 3, "first": 250, "last": 294, "keys": [267, 292]},
+    {"id": "G10", "title": "Hayat zor ama araçlar var: eğitim; kısır siyasetle vakit kaybetme", "kind": "tez", "weight": 3, "first": 295, "last": 310, "keys": [298, 306]},
+    {"id": "G11", "title": "Bir yabancı dil, karşı görüşü oku, empati kur", "kind": "tez", "weight": 2, "first": 311, "last": 319, "keys": [314, 316]},
+    {"id": "G12", "title": "Milli olmak için evrensel olmak şart", "kind": "tez", "weight": 3, "first": 320, "last": 357, "keys": [321, 344, 352]}
+  ]
+}

@@ -70,7 +70,7 @@ Adım adım kılavuz: [docs/kullanim.md](docs/kullanim.md).
 flowchart LR
     A[Video dosyası<br/>ses akışlı] --> B[Ses izi seçimi<br/>ve dil kontrolü]
     B --> C[Çevrimdışı döküm<br/>MLX üzerinde Whisper]
-    C --> D[Klip adayları<br/>30-60 sn, gerekçe ve uyarılarla]
+    C --> D[Her ana argüman için bir klip<br/>15-90 sn, en çok 180 sn, gerekçeyle]
     D --> E[Düzelt<br/>zaman, altyazı, adlar]
     E --> F[Prova<br/>tam klibi izle]
     F --> G[Onay]

@@ -23,14 +23,16 @@ from klipper.domain import (
     Word,
 )
 from klipper.media import probe
+from klipper.selection import MAX_CLIP_MS, MIN_CLIP_MS
 
 from . import framing as framing_
 from .recipe import _track
 from .session import STALE, _candidate
 
 Snap = Literal["word", "sentence", "free"]
-MIN_DURATION_MS = 30_000
-MAX_DURATION_MS = 60_000
+# Clip length limits shared with selection: 15–90 s preferred, 180 s at most.
+MIN_DURATION_MS = MIN_CLIP_MS
+MAX_DURATION_MS = MAX_CLIP_MS
 _STEP = 10  # ASS timestamps have centisecond precision.
 _ANY = Range(start_ms=0, end_ms=1)
 CROP_ONLY = "--crop yalnız sabit kırpma (--frame crop) ile kullanılabilir."
@@ -107,7 +109,7 @@ class State:
 
     @property
     def duration_ok(self) -> bool:
-        """Report whether the clip is within the 30–60 second target."""
+        """Report whether the clip is within the 15–180 second limits."""
         return MIN_DURATION_MS <= self.duration_ms <= MAX_DURATION_MS
 
     @property
@@ -134,7 +136,7 @@ class State:
             items.append("Bitiş cümle ortasında.")
         if not self.duration_ok:
             items.append(
-                f"Süre {self.duration_ms / 1000:.1f} sn; hedef 30–60 sn aralığı."
+                f"Süre {self.duration_ms / 1000:.1f} sn; klip 15–180 sn arasında olmalı."
             )
         overflow = sum(cue.overflow for cue in self.cues)
         fast = sum(cue.fast for cue in self.cues)

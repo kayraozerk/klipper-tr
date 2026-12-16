@@ -16,6 +16,7 @@ import pytest
 
 from klipper import application, asr, selection, store
 from klipper.application import layout
+from klipper.application import session as session_module
 from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
 from klipper.cli import main
 from klipper.domain import Range
@@ -114,13 +115,14 @@ def test_review_resume_and_measure(
             "sentence_ids": ["s2"],
         }
     )
-    oversized = answer.model_copy(
+    # With its question the clip would last 9 s, under the 15-second minimum.
+    undersized = answer.model_copy(
         update={
-            "id": "oversized",
-            "range": Range(start_ms=14000, end_ms=67000),
+            "id": "undersized",
+            "range": Range(start_ms=12500, end_ms=14000),
         }
     )
-    project.candidates.extend([answer, oversized])
+    project.candidates.extend([answer, undersized])
     store.save_project(folder, project)
 
     assert (
@@ -140,7 +142,7 @@ def test_review_resume_and_measure(
     assert run_cli("review", project_arg) == 0
     assert "Konum: 00:00:15.500" in capsys.readouterr().out
     assert store.open_project(folder) == reviewed
-    assert run_cli("review", project_arg, "oversized", "--include-question") == 1
+    assert run_cli("review", project_arg, "undersized", "--include-question") == 1
     assert "Candidate eliminated" in capsys.readouterr().err
     assert store.open_project(folder) == reviewed
 
@@ -190,7 +192,18 @@ def test_auto_exports_and_records_zero_candidates(
     monkeypatch.delenv("KLIPPER_OUTPUT_DIR", raising=False)
     monkeypatch.setattr(layout, "_CODE_DIRECTORY", tmp_path)
     fingerprint = hashlib.sha256(recording.read_bytes()).hexdigest()
-    assert run_cli("auto", str(recording), "--max", "1", "--model", "test/model") == 0
+    assert (
+        run_cli(
+            "auto",
+            str(recording),
+            "--max",
+            "1",
+            "--use-permission",
+            "--model",
+            "test/model",
+        )
+        == 0
+    )
     report = capsys.readouterr().out
     assert "Döküm bölümü 1/1" in report
     assert "Aday" in report and "Çıktı klasörü:" in report
@@ -225,6 +238,9 @@ def test_auto_exports_and_records_zero_candidates(
     assert "Uygun aday bulunamadı" in report and "Dökümde cümle yok" in report
     fresh = output / f"{recording.stem} (2)" / ".klipper"
     assert not store.open_project(fresh).exports
+    # Permission defaults to "no" in the CLI as in the desktop app.
+    assert store.open_project(fresh).permission.use is False
+    assert "0 klip üretildi" in report
     assert store.open_project(folder).project_id == project.project_id
     assert video.is_file()
     folder = fresh
@@ -333,8 +349,19 @@ def test_auto_resumes_and_skips_exported_clips(
     def three_candidates(*args, **kwargs) -> selection.SelectionResult:
         result = select(*args, **kwargs)
         candidate = result.candidates[0]
+        # Distinct ranges: identical clips are written once (same render key).
         result.candidates.extend(
-            candidate.model_copy(update={"id": f"test-{number}"}) for number in (2, 3)
+            candidate.model_copy(
+                update={
+                    "id": f"test-{number}",
+                    "range": Range(start_ms=start, end_ms=end),
+                    "sentence_ids": [sentence],
+                }
+            )
+            for number, start, end, sentence in (
+                (2, 14000, 46000, "s2"),
+                (3, 5000, 12000, "s1"),
+            )
         )
         return result
 
@@ -563,7 +590,7 @@ def test_auto_reliability_threshold(
     duration = 5000 if bad == 4 else 1000
     mock_model[:] = [
         Token(
-            text="İzlediğiniz için teşekkürler." if i < bad else f"Yanıt {i}.",
+            text="İzlediğiniz için teşekkürler." if i < bad else f"Yanıt {i} önemli.",
             range=Range(start_ms=i * duration, end_ms=(i + 1) * duration),
         )
         for i in range(10)
@@ -711,3 +738,194 @@ def test_auto_explains_old_transcript_settings(
         captured.err
     )
     assert "devam ediliyor" not in captured.out
+
+
+def _argument_words(topics: tuple[str, ...]) -> list[Token]:
+    """Three short spoken arguments, ~19 s each, on the 68-second recording."""
+    words: list[Token] = []
+    start = 1000
+    for topic in topics:
+        for sentence, length in (
+            (f"Şimdi {topic} konusuna gelelim.", 3000),
+            (f"{topic.capitalize()} için düzen şart.", 7000),
+            (f"Bu yüzden {topic} çok önemli.", 7000),
+        ):
+            tokens = sentence.split()
+            step = length // len(tokens)
+            for index, text in enumerate(tokens):
+                begin = start + index * step
+                words.append(
+                    Token(text=text, range=Range(start_ms=begin, end_ms=begin + step))
+                )
+            start += length + 200
+        start += 1500
+    return words
+
+
+@pytest.mark.parametrize("value", ["", "0", "-1", "1.5", "iki"])
+def test_max_rejects_non_positive_or_fractional_values(
+    value: str, run_cli: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    for command in ("auto", "suggest", "bench"):
+        with pytest.raises(SystemExit) as raised:
+            run_cli(command, "x", "--max", value)
+        assert raised.value.code == 2
+        assert "en az 1 olan bir tam sayı" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("value", "expected"), [(None, None), ("1", 1), ("10", 10)])
+def test_max_accepts_automatic_and_positive_integers(value, expected) -> None:
+    from klipper.cli import build_parser
+
+    parser = build_parser()
+    for command in ("auto", "suggest", "bench"):
+        argv = [command, "x", *(("--max", value) if value else ())]
+        args = parser.parse_args(argv)
+        assert args.maximum == expected
+        assert args.sensitivity is None
+
+
+def test_limit_and_order_changes_keep_edits_and_write_no_duplicates(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mock_model[:] = _argument_words(("uyku", "beslenme", "spor"))
+
+    def fake_render(spec: application.render.RenderSpec, target: Path) -> Path:
+        target.write_bytes(f"proof {spec.range}".encode())
+        return target
+
+    monkeypatch.setattr(application.render, "render", fake_render)
+    out = tmp_path / "out"
+    args = ("auto", str(recording), "--out", str(out), "--model", "m")
+    assert run_cli(*args) == 0
+    first = capsys.readouterr().out
+    assert "Klip sayısı: Otomatik" in first
+    destination = out / recording.stem
+    folder = destination / ".klipper"
+    videos = lambda: sorted(p.name for p in destination.glob("*.mp4"))  # noqa: E731
+    assert videos() == ["c1.mp4", "c2.mp4", "c3.mp4"]
+    cache = session_module.read_selection(folder)
+    assert cache and cache["settings"]["maximum"] is None
+    assert {entry["status"] for entry in cache["candidates"]} == {"selected"}
+    assert all(entry["title"] for entry in cache["candidates"])
+    # project.json keeps the v1 shape: no selection metadata in it.
+    stored = json.loads((folder / "project.json").read_bytes())
+    assert set(stored["candidates"][0]) == {
+        "id",
+        "range",
+        "sentence_ids",
+        "first_sentence",
+        "score",
+        "reasons",
+        "flags",
+        "origin",
+    }
+
+    # Correct a caption of the third clip by hand.
+    assert (
+        run_cli("edit", str(folder), "3", "--cue", "1", "--text", "Elle düzeltildi")
+        == 0
+    )
+    capsys.readouterr()
+    edited = store.open_project(folder)
+    third = edited.edit.candidate_id
+    assert edited.edit.cues[0].text == "Elle düzeltildi"
+
+    # Lower the limit: the edited candidate stays, no clip is written twice.
+    assert run_cli(*args, "--max", "1") == 0
+    report = capsys.readouterr().out
+    assert "zaten dışa aktarılmış" in report and "1 klip: 0 yeni" in report
+    assert "Üst sınır nedeniyle 2 aday dışarıda kaldı." in report
+    assert videos() == ["c1.mp4", "c2.mp4", "c3.mp4"]
+    lowered = store.open_project(folder)
+    assert third in {c.id for c in lowered.candidates}
+    assert lowered.edit.candidate_id != third
+    assert run_cli("review", str(folder), third, "--select-only") == 0
+    capsys.readouterr()
+    restored = store.open_project(folder)
+    assert restored.edit.candidate_id == third
+    assert restored.edit.cues[0].text == "Elle düzeltildi"
+
+    # Reverse the order: matching is by render key, not by c-number.
+    select = selection.select_candidates
+
+    def reversed_order(*a, **k) -> selection.SelectionResult:
+        result = select(*a, **k)
+        result.candidates.reverse()
+        return result
+
+    monkeypatch.setattr(selection, "select_candidates", reversed_order)
+    assert run_cli(*args) == 0
+    report = capsys.readouterr().out
+    assert report.count("zaten dışa aktarılmış") == 2
+    # The hand-corrected third clip is a different render: one new file only.
+    assert "3 klip: 1 yeni, 2 önceden vardı" in report
+    assert len(videos()) == 4
+    receipts = [
+        json.loads(p.with_suffix(".json").read_bytes())
+        for p in destination.glob("*.mp4")
+    ]
+    keys = [r["render_key"] for r in receipts]
+    assert len(keys) == len(set(keys))
+
+
+def test_render_budget_needs_confirmation_when_unattended(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from klipper.cli import session as cli_session
+
+    mock_model[:] = _argument_words(("uyku", "beslenme", "spor"))
+    monkeypatch.setattr(cli_session, "RENDER_BUDGET_S", 1)
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
+    out = tmp_path / "out"
+    args = ("auto", str(recording), "--out", str(out), "--model", "m")
+    assert run_cli(*args, "--json-progress") == 1
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    budget = next(e for e in events if e.get("code") == "render_budget")
+    assert budget["clips"] == 3 and "--yes" in budget["message"]
+    assert not list(out.glob("*/*.mp4"))
+    assert store.open_project(out / recording.stem / ".klipper").candidates
+
+    def fake_render(spec: application.render.RenderSpec, target: Path) -> Path:
+        target.write_bytes(f"proof {spec.range}".encode())
+        return target
+
+    monkeypatch.setattr(application.render, "render", fake_render)
+    assert run_cli(*args, "--yes") == 0
+    assert len(list(out.glob("*/*.mp4"))) == 3
+
+
+def test_no_argument_auto_exits_zero_without_rendering(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    mock_model[:] = [
+        Token(text=text, range=Range(start_ms=start, end_ms=start + 4000))
+        for text, start in (
+            ("Bugün", 1000),
+            ("yürüdük.", 6000),
+            ("Sonra", 12000),
+            ("döndük.", 18000),
+            ("Akşam", 24000),
+            ("yedik.", 30000),
+        )
+    ]
+    out = tmp_path / "out"
+    assert run_cli("auto", str(recording), "--out", str(out), "--model", "m") == 0
+    report = capsys.readouterr().out
+    assert "0 klip üretildi" in report and "argüman bulunamadı" in report
+    assert not list(out.glob("*/*.mp4"))
+    assert not (out / recording.stem / ".klipper" / "cache" / "proofs").exists()

@@ -151,15 +151,21 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
             "--out",
             "o",
             "--fresh",
-            "--max",
-            "2",
+            "--yes",
             "--no-use-permission",
             "--demo-permission",
+            "--max",
+            "2",
+            "--sensitivity",
+            "selective",
             "--json-progress",
             "--model",
             "local",
         ],
-        ["bench", "s", "--model", "small"],
+        # Empty limit field: no --max flag, i.e. automatic.
+        ["auto", "s", "--no-use-permission", "--no-demo-permission"],
+        ["suggest", "p", "--max", "10", "--sensitivity", "generous"],
+        ["bench", "s", "--max", "1", "--model", "small"],
     ],
 )
 def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
@@ -750,3 +756,32 @@ def test_preview_uses_display_size(qtbot: QtBot) -> None:
     image = frame.grab().toImage()
     for point in ((3, 3), (176, 3), (3, 300), (176, 300)):
         assert image.pixelColor(*point).name() == "#36557a"
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "abc"])
+def test_limit_field_rejects_what_the_cli_rejects(qtbot: QtBot, value: str) -> None:
+    """The tool form validates --max with the CLI's own parser function."""
+    parser = build_parser()
+    form = Form("auto", registry(parser)["auto"])
+    qtbot.addWidget(form)
+    form.fields["source"].setText("s")
+    form.fields["maximum"].setText(value)
+    with pytest.raises(ValueError):
+        form.arguments()
+    with pytest.raises(SystemExit):
+        parser.parse_args(["auto", "s", "--max", value])
+
+
+def test_home_auto_passes_no_fixed_limit(qtbot: QtBot, tmp_path: Path) -> None:
+    """The main menu runs auto without a hidden clip count (automatic)."""
+    from klipper.desktop.home import Home
+
+    home = Home(QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat))
+    qtbot.addWidget(home)
+    home.source = tmp_path / "v.mp4"
+    with qtbot.waitSignal(home.requested) as signal:
+        home.submit(True)
+    argv = signal.args[0]
+    assert argv[0] == "auto" and "--max" not in argv
+    assert "--no-use-permission" in argv
+    assert "üç" not in tr.INTRO
