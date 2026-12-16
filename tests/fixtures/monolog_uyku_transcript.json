@@ -1,0 +1,3338 @@
+{
+  "schema_version": 1,
+  "project_id": "aeeb3c0e-f338-4bbb-9022-794bcbf02c95",
+  "source_sha256": "9fc314e1ab7eb15464c594cd739a4edfb4e2286bd88b6884aed84cb2fbe0eb6b",
+  "model_id": "mlx-community/whisper-large-v3-turbo",
+  "model_sha256": "df05b765a0cfe90b9b605ebbf57545040c4fea5136520e7bb4c3f1b92449cad2",
+  "engine_version": "0.4.3",
+  "language": "tr",
+  "cache_key": "48ca757276bcb3adec64a834169587ac6ab62c31208637bc4d6dd99260d80f7e",
+  "words": [
+    {
+      "id": "w1",
+      "range": {
+        "start_ms": 0,
+        "end_ms": 480
+      },
+      "text": "Merhaba"
+    },
+    {
+      "id": "w2",
+      "range": {
+        "start_ms": 480,
+        "end_ms": 1140
+      },
+      "text": "arkadaşlar."
+    },
+    {
+      "id": "w3",
+      "range": {
+        "start_ms": 1420,
+        "end_ms": 1900
+      },
+      "text": "Bugün"
+    },
+    {
+      "id": "w4",
+      "range": {
+        "start_ms": 1900,
+        "end_ms": 2360
+      },
+      "text": "size"
+    },
+    {
+      "id": "w5",
+      "range": {
+        "start_ms": 2360,
+        "end_ms": 2760
+      },
+      "text": "uyku"
+    },
+    {
+      "id": "w6",
+      "range": {
+        "start_ms": 2760,
+        "end_ms": 2920
+      },
+      "text": "ile"
+    },
+    {
+      "id": "w7",
+      "range": {
+        "start_ms": 2920,
+        "end_ms": 3280
+      },
+      "text": "ilgili"
+    },
+    {
+      "id": "w8",
+      "range": {
+        "start_ms": 3280,
+        "end_ms": 3560
+      },
+      "text": "çok"
+    },
+    {
+      "id": "w9",
+      "range": {
+        "start_ms": 3560,
+        "end_ms": 3760
+      },
+      "text": "sık"
+    },
+    {
+      "id": "w10",
+      "range": {
+        "start_ms": 3760,
+        "end_ms": 4220
+      },
+      "text": "yapılan"
+    },
+    {
+      "id": "w11",
+      "range": {
+        "start_ms": 4220,
+        "end_ms": 4540
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w12",
+      "range": {
+        "start_ms": 4540,
+        "end_ms": 4960
+      },
+      "text": "hattadan"
+    },
+    {
+      "id": "w13",
+      "range": {
+        "start_ms": 4960,
+        "end_ms": 5700
+      },
+      "text": "bahsetmek"
+    },
+    {
+      "id": "w14",
+      "range": {
+        "start_ms": 5700,
+        "end_ms": 6200
+      },
+      "text": "istiyorum."
+    },
+    {
+      "id": "w15",
+      "range": {
+        "start_ms": 6600,
+        "end_ms": 7060
+      },
+      "text": "Birçok"
+    },
+    {
+      "id": "w16",
+      "range": {
+        "start_ms": 7060,
+        "end_ms": 7360
+      },
+      "text": "kişi"
+    },
+    {
+      "id": "w17",
+      "range": {
+        "start_ms": 7360,
+        "end_ms": 7820
+      },
+      "text": "hafta"
+    },
+    {
+      "id": "w18",
+      "range": {
+        "start_ms": 7820,
+        "end_ms": 8100
+      },
+      "text": "içi"
+    },
+    {
+      "id": "w19",
+      "range": {
+        "start_ms": 8100,
+        "end_ms": 8380
+      },
+      "text": "az"
+    },
+    {
+      "id": "w20",
+      "range": {
+        "start_ms": 8380,
+        "end_ms": 8780
+      },
+      "text": "uyuyup"
+    },
+    {
+      "id": "w21",
+      "range": {
+        "start_ms": 8780,
+        "end_ms": 9240
+      },
+      "text": "hafta"
+    },
+    {
+      "id": "w22",
+      "range": {
+        "start_ms": 9240,
+        "end_ms": 9460
+      },
+      "text": "sonu"
+    },
+    {
+      "id": "w23",
+      "range": {
+        "start_ms": 9460,
+        "end_ms": 10020
+      },
+      "text": "uykusunu"
+    },
+    {
+      "id": "w24",
+      "range": {
+        "start_ms": 10020,
+        "end_ms": 10500
+      },
+      "text": "telafi"
+    },
+    {
+      "id": "w25",
+      "range": {
+        "start_ms": 10500,
+        "end_ms": 11280
+      },
+      "text": "edebileceğini"
+    },
+    {
+      "id": "w26",
+      "range": {
+        "start_ms": 11280,
+        "end_ms": 11780
+      },
+      "text": "düşünüyor."
+    },
+    {
+      "id": "w27",
+      "range": {
+        "start_ms": 11940,
+        "end_ms": 12300
+      },
+      "text": "Ama"
+    },
+    {
+      "id": "w28",
+      "range": {
+        "start_ms": 12300,
+        "end_ms": 12580
+      },
+      "text": "durum"
+    },
+    {
+      "id": "w29",
+      "range": {
+        "start_ms": 12580,
+        "end_ms": 13300
+      },
+      "text": "maalesef"
+    },
+    {
+      "id": "w30",
+      "range": {
+        "start_ms": 13300,
+        "end_ms": 13600
+      },
+      "text": "böyle"
+    },
+    {
+      "id": "w31",
+      "range": {
+        "start_ms": 13600,
+        "end_ms": 13940
+      },
+      "text": "değil."
+    },
+    {
+      "id": "w32",
+      "range": {
+        "start_ms": 14180,
+        "end_ms": 14560
+      },
+      "text": "Önce"
+    },
+    {
+      "id": "w33",
+      "range": {
+        "start_ms": 14560,
+        "end_ms": 14800
+      },
+      "text": "şunu"
+    },
+    {
+      "id": "w34",
+      "range": {
+        "start_ms": 14800,
+        "end_ms": 15220
+      },
+      "text": "bilelim."
+    },
+    {
+      "id": "w35",
+      "range": {
+        "start_ms": 15600,
+        "end_ms": 16340
+      },
+      "text": "Vücudumuzun"
+    },
+    {
+      "id": "w36",
+      "range": {
+        "start_ms": 16340,
+        "end_ms": 16540
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w37",
+      "range": {
+        "start_ms": 16540,
+        "end_ms": 16700
+      },
+      "text": "iç"
+    },
+    {
+      "id": "w38",
+      "range": {
+        "start_ms": 16700,
+        "end_ms": 17060
+      },
+      "text": "saati"
+    },
+    {
+      "id": "w39",
+      "range": {
+        "start_ms": 17060,
+        "end_ms": 17320
+      },
+      "text": "var."
+    },
+    {
+      "id": "w40",
+      "range": {
+        "start_ms": 17540,
+        "end_ms": 17760
+      },
+      "text": "Bu"
+    },
+    {
+      "id": "w41",
+      "range": {
+        "start_ms": 17760,
+        "end_ms": 18080
+      },
+      "text": "saat"
+    },
+    {
+      "id": "w42",
+      "range": {
+        "start_ms": 18080,
+        "end_ms": 18400
+      },
+      "text": "her"
+    },
+    {
+      "id": "w43",
+      "range": {
+        "start_ms": 18400,
+        "end_ms": 18560
+      },
+      "text": "gün"
+    },
+    {
+      "id": "w44",
+      "range": {
+        "start_ms": 18560,
+        "end_ms": 19000
+      },
+      "text": "aynı"
+    },
+    {
+      "id": "w45",
+      "range": {
+        "start_ms": 19000,
+        "end_ms": 19600
+      },
+      "text": "saatte"
+    },
+    {
+      "id": "w46",
+      "range": {
+        "start_ms": 19600,
+        "end_ms": 20340
+      },
+      "text": "uyanmamızı"
+    },
+    {
+      "id": "w47",
+      "range": {
+        "start_ms": 20340,
+        "end_ms": 20540
+      },
+      "text": "ve"
+    },
+    {
+      "id": "w48",
+      "range": {
+        "start_ms": 20540,
+        "end_ms": 20920
+      },
+      "text": "aynı"
+    },
+    {
+      "id": "w49",
+      "range": {
+        "start_ms": 20920,
+        "end_ms": 21500
+      },
+      "text": "saatte"
+    },
+    {
+      "id": "w50",
+      "range": {
+        "start_ms": 21500,
+        "end_ms": 22200
+      },
+      "text": "uykumuzun"
+    },
+    {
+      "id": "w51",
+      "range": {
+        "start_ms": 22200,
+        "end_ms": 22820
+      },
+      "text": "gelmesini"
+    },
+    {
+      "id": "w52",
+      "range": {
+        "start_ms": 22820,
+        "end_ms": 23340
+      },
+      "text": "sağlıyor."
+    },
+    {
+      "id": "w53",
+      "range": {
+        "start_ms": 23620,
+        "end_ms": 23980
+      },
+      "text": "Hafta"
+    },
+    {
+      "id": "w54",
+      "range": {
+        "start_ms": 23980,
+        "end_ms": 24380
+      },
+      "text": "sonu"
+    },
+    {
+      "id": "w55",
+      "range": {
+        "start_ms": 24380,
+        "end_ms": 24780
+      },
+      "text": "öğlene"
+    },
+    {
+      "id": "w56",
+      "range": {
+        "start_ms": 24780,
+        "end_ms": 25060
+      },
+      "text": "kadar"
+    },
+    {
+      "id": "w57",
+      "range": {
+        "start_ms": 25060,
+        "end_ms": 25780
+      },
+      "text": "uyuduğunuzda"
+    },
+    {
+      "id": "w58",
+      "range": {
+        "start_ms": 25780,
+        "end_ms": 25980
+      },
+      "text": "bu"
+    },
+    {
+      "id": "w59",
+      "range": {
+        "start_ms": 25980,
+        "end_ms": 26340
+      },
+      "text": "saati"
+    },
+    {
+      "id": "w60",
+      "range": {
+        "start_ms": 26340,
+        "end_ms": 26700
+      },
+      "text": "ileri"
+    },
+    {
+      "id": "w61",
+      "range": {
+        "start_ms": 26700,
+        "end_ms": 27160
+      },
+      "text": "almış"
+    },
+    {
+      "id": "w62",
+      "range": {
+        "start_ms": 27160,
+        "end_ms": 27900
+      },
+      "text": "oluyorsunuz."
+    },
+    {
+      "id": "w63",
+      "range": {
+        "start_ms": 27900,
+        "end_ms": 28740
+      },
+      "text": "Pazartesi"
+    },
+    {
+      "id": "w64",
+      "range": {
+        "start_ms": 28740,
+        "end_ms": 29300
+      },
+      "text": "sabahı"
+    },
+    {
+      "id": "w65",
+      "range": {
+        "start_ms": 29300,
+        "end_ms": 29500
+      },
+      "text": "ise"
+    },
+    {
+      "id": "w66",
+      "range": {
+        "start_ms": 29500,
+        "end_ms": 29940
+      },
+      "text": "sanki"
+    },
+    {
+      "id": "w67",
+      "range": {
+        "start_ms": 29940,
+        "end_ms": 30420
+      },
+      "text": "başka"
+    },
+    {
+      "id": "w68",
+      "range": {
+        "start_ms": 30420,
+        "end_ms": 30640
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w69",
+      "range": {
+        "start_ms": 30640,
+        "end_ms": 31140
+      },
+      "text": "ülkeden"
+    },
+    {
+      "id": "w70",
+      "range": {
+        "start_ms": 31140,
+        "end_ms": 31560
+      },
+      "text": "gelmiş"
+    },
+    {
+      "id": "w71",
+      "range": {
+        "start_ms": 31560,
+        "end_ms": 31860
+      },
+      "text": "gibi"
+    },
+    {
+      "id": "w72",
+      "range": {
+        "start_ms": 31860,
+        "end_ms": 32320
+      },
+      "text": "yorgun"
+    },
+    {
+      "id": "w73",
+      "range": {
+        "start_ms": 32320,
+        "end_ms": 33280
+      },
+      "text": "kalkıyorsunuz."
+    },
+    {
+      "id": "w74",
+      "range": {
+        "start_ms": 33360,
+        "end_ms": 33820
+      },
+      "text": "Buna"
+    },
+    {
+      "id": "w75",
+      "range": {
+        "start_ms": 33820,
+        "end_ms": 34280
+      },
+      "text": "sosyal"
+    },
+    {
+      "id": "w76",
+      "range": {
+        "start_ms": 34280,
+        "end_ms": 34720
+      },
+      "text": "jetlag"
+    },
+    {
+      "id": "w77",
+      "range": {
+        "start_ms": 34720,
+        "end_ms": 35120
+      },
+      "text": "deniyor."
+    },
+    {
+      "id": "w78",
+      "range": {
+        "start_ms": 35400,
+        "end_ms": 35680
+      },
+      "text": "Peki"
+    },
+    {
+      "id": "w79",
+      "range": {
+        "start_ms": 35680,
+        "end_ms": 35900
+      },
+      "text": "ne"
+    },
+    {
+      "id": "w80",
+      "range": {
+        "start_ms": 35900,
+        "end_ms": 36600
+      },
+      "text": "yapmalıyız?"
+    },
+    {
+      "id": "w81",
+      "range": {
+        "start_ms": 36760,
+        "end_ms": 37000
+      },
+      "text": "En"
+    },
+    {
+      "id": "w82",
+      "range": {
+        "start_ms": 37000,
+        "end_ms": 37380
+      },
+      "text": "önemli"
+    },
+    {
+      "id": "w83",
+      "range": {
+        "start_ms": 37380,
+        "end_ms": 37740
+      },
+      "text": "kural"
+    },
+    {
+      "id": "w84",
+      "range": {
+        "start_ms": 37740,
+        "end_ms": 37980
+      },
+      "text": "şu,"
+    },
+    {
+      "id": "w85",
+      "range": {
+        "start_ms": 38300,
+        "end_ms": 38500
+      },
+      "text": "her"
+    },
+    {
+      "id": "w86",
+      "range": {
+        "start_ms": 38500,
+        "end_ms": 38720
+      },
+      "text": "gün"
+    },
+    {
+      "id": "w87",
+      "range": {
+        "start_ms": 38720,
+        "end_ms": 39160
+      },
+      "text": "aynı"
+    },
+    {
+      "id": "w88",
+      "range": {
+        "start_ms": 39160,
+        "end_ms": 39700
+      },
+      "text": "saatte"
+    },
+    {
+      "id": "w89",
+      "range": {
+        "start_ms": 39700,
+        "end_ms": 40120
+      },
+      "text": "kalkın."
+    },
+    {
+      "id": "w90",
+      "range": {
+        "start_ms": 40300,
+        "end_ms": 40680
+      },
+      "text": "Hafta"
+    },
+    {
+      "id": "w91",
+      "range": {
+        "start_ms": 40680,
+        "end_ms": 41060
+      },
+      "text": "sonu"
+    },
+    {
+      "id": "w92",
+      "range": {
+        "start_ms": 41060,
+        "end_ms": 41180
+      },
+      "text": "da"
+    },
+    {
+      "id": "w93",
+      "range": {
+        "start_ms": 41180,
+        "end_ms": 41660
+      },
+      "text": "dahil."
+    },
+    {
+      "id": "w94",
+      "range": {
+        "start_ms": 41800,
+        "end_ms": 42160
+      },
+      "text": "Uyku"
+    },
+    {
+      "id": "w95",
+      "range": {
+        "start_ms": 42160,
+        "end_ms": 42740
+      },
+      "text": "saatiniz"
+    },
+    {
+      "id": "w96",
+      "range": {
+        "start_ms": 42740,
+        "end_ms": 43060
+      },
+      "text": "biraz"
+    },
+    {
+      "id": "w97",
+      "range": {
+        "start_ms": 43060,
+        "end_ms": 43720
+      },
+      "text": "oynayabilir"
+    },
+    {
+      "id": "w98",
+      "range": {
+        "start_ms": 43720,
+        "end_ms": 43940
+      },
+      "text": "ama"
+    },
+    {
+      "id": "w99",
+      "range": {
+        "start_ms": 43940,
+        "end_ms": 44420
+      },
+      "text": "kalkış"
+    },
+    {
+      "id": "w100",
+      "range": {
+        "start_ms": 44420,
+        "end_ms": 45000
+      },
+      "text": "saatiniz"
+    },
+    {
+      "id": "w101",
+      "range": {
+        "start_ms": 45000,
+        "end_ms": 45440
+      },
+      "text": "sabit"
+    },
+    {
+      "id": "w102",
+      "range": {
+        "start_ms": 45440,
+        "end_ms": 45980
+      },
+      "text": "kalsın."
+    },
+    {
+      "id": "w103",
+      "range": {
+        "start_ms": 46140,
+        "end_ms": 46460
+      },
+      "text": "Bu"
+    },
+    {
+      "id": "w104",
+      "range": {
+        "start_ms": 46460,
+        "end_ms": 46660
+      },
+      "text": "tek"
+    },
+    {
+      "id": "w105",
+      "range": {
+        "start_ms": 46660,
+        "end_ms": 47420
+      },
+      "text": "alışkanlık,"
+    },
+    {
+      "id": "w106",
+      "range": {
+        "start_ms": 47720,
+        "end_ms": 48180
+      },
+      "text": "birçok"
+    },
+    {
+      "id": "w107",
+      "range": {
+        "start_ms": 48180,
+        "end_ms": 48780
+      },
+      "text": "ilaçtan"
+    },
+    {
+      "id": "w108",
+      "range": {
+        "start_ms": 48780,
+        "end_ms": 49040
+      },
+      "text": "daha"
+    },
+    {
+      "id": "w109",
+      "range": {
+        "start_ms": 49040,
+        "end_ms": 49500
+      },
+      "text": "etkili"
+    },
+    {
+      "id": "w110",
+      "range": {
+        "start_ms": 49500,
+        "end_ms": 49980
+      },
+      "text": "olabilir."
+    },
+    {
+      "id": "w111",
+      "range": {
+        "start_ms": 50260,
+        "end_ms": 50780
+      },
+      "text": "İkinci"
+    },
+    {
+      "id": "w112",
+      "range": {
+        "start_ms": 50780,
+        "end_ms": 51180
+      },
+      "text": "önemli"
+    },
+    {
+      "id": "w113",
+      "range": {
+        "start_ms": 51180,
+        "end_ms": 51640
+      },
+      "text": "nokta"
+    },
+    {
+      "id": "w114",
+      "range": {
+        "start_ms": 51640,
+        "end_ms": 52060
+      },
+      "text": "ışık."
+    },
+    {
+      "id": "w115",
+      "range": {
+        "start_ms": 52300,
+        "end_ms": 52700
+      },
+      "text": "Sabah"
+    },
+    {
+      "id": "w116",
+      "range": {
+        "start_ms": 52700,
+        "end_ms": 53380
+      },
+      "text": "kalktıktan"
+    },
+    {
+      "id": "w117",
+      "range": {
+        "start_ms": 53380,
+        "end_ms": 53920
+      },
+      "text": "sonraki"
+    },
+    {
+      "id": "w118",
+      "range": {
+        "start_ms": 53920,
+        "end_ms": 54240
+      },
+      "text": "ilk"
+    },
+    {
+      "id": "w119",
+      "range": {
+        "start_ms": 54240,
+        "end_ms": 54560
+      },
+      "text": "yarım"
+    },
+    {
+      "id": "w120",
+      "range": {
+        "start_ms": 54560,
+        "end_ms": 54920
+      },
+      "text": "saat"
+    },
+    {
+      "id": "w121",
+      "range": {
+        "start_ms": 54920,
+        "end_ms": 55360
+      },
+      "text": "içinde"
+    },
+    {
+      "id": "w122",
+      "range": {
+        "start_ms": 55360,
+        "end_ms": 55680
+      },
+      "text": "gün"
+    },
+    {
+      "id": "w123",
+      "range": {
+        "start_ms": 55680,
+        "end_ms": 56120
+      },
+      "text": "ışığı"
+    },
+    {
+      "id": "w124",
+      "range": {
+        "start_ms": 56120,
+        "end_ms": 56420
+      },
+      "text": "alın."
+    },
+    {
+      "id": "w125",
+      "range": {
+        "start_ms": 56420,
+        "end_ms": 57240
+      },
+      "text": "Balkona"
+    },
+    {
+      "id": "w126",
+      "range": {
+        "start_ms": 57240,
+        "end_ms": 57640
+      },
+      "text": "çıkın,"
+    },
+    {
+      "id": "w127",
+      "range": {
+        "start_ms": 57940,
+        "end_ms": 58460
+      },
+      "text": "pencereyi"
+    },
+    {
+      "id": "w128",
+      "range": {
+        "start_ms": 58460,
+        "end_ms": 58840
+      },
+      "text": "açın"
+    },
+    {
+      "id": "w129",
+      "range": {
+        "start_ms": 58840,
+        "end_ms": 59020
+      },
+      "text": "ya"
+    },
+    {
+      "id": "w130",
+      "range": {
+        "start_ms": 59020,
+        "end_ms": 59140
+      },
+      "text": "da"
+    },
+    {
+      "id": "w131",
+      "range": {
+        "start_ms": 59140,
+        "end_ms": 59440
+      },
+      "text": "kısa"
+    },
+    {
+      "id": "w132",
+      "range": {
+        "start_ms": 59440,
+        "end_ms": 59660
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w133",
+      "range": {
+        "start_ms": 59660,
+        "end_ms": 60100
+      },
+      "text": "yürüyüş"
+    },
+    {
+      "id": "w134",
+      "range": {
+        "start_ms": 60100,
+        "end_ms": 60480
+      },
+      "text": "yapın."
+    },
+    {
+      "id": "w135",
+      "range": {
+        "start_ms": 60660,
+        "end_ms": 60920
+      },
+      "text": "Gün"
+    },
+    {
+      "id": "w136",
+      "range": {
+        "start_ms": 60920,
+        "end_ms": 61320
+      },
+      "text": "ışığı"
+    },
+    {
+      "id": "w137",
+      "range": {
+        "start_ms": 61320,
+        "end_ms": 61560
+      },
+      "text": "iç"
+    },
+    {
+      "id": "w138",
+      "range": {
+        "start_ms": 61560,
+        "end_ms": 62240
+      },
+      "text": "saatinize"
+    },
+    {
+      "id": "w139",
+      "range": {
+        "start_ms": 62240,
+        "end_ms": 62660
+      },
+      "text": "sabah"
+    },
+    {
+      "id": "w140",
+      "range": {
+        "start_ms": 62660,
+        "end_ms": 63020
+      },
+      "text": "olduğunu"
+    },
+    {
+      "id": "w141",
+      "range": {
+        "start_ms": 63020,
+        "end_ms": 63480
+      },
+      "text": "söyler."
+    },
+    {
+      "id": "w142",
+      "range": {
+        "start_ms": 63660,
+        "end_ms": 64120
+      },
+      "text": "Akşam"
+    },
+    {
+      "id": "w143",
+      "range": {
+        "start_ms": 64120,
+        "end_ms": 64380
+      },
+      "text": "ise"
+    },
+    {
+      "id": "w144",
+      "range": {
+        "start_ms": 64380,
+        "end_ms": 64700
+      },
+      "text": "tam"
+    },
+    {
+      "id": "w145",
+      "range": {
+        "start_ms": 64700,
+        "end_ms": 65180
+      },
+      "text": "tersini"
+    },
+    {
+      "id": "w146",
+      "range": {
+        "start_ms": 65180,
+        "end_ms": 65560
+      },
+      "text": "yapın."
+    },
+    {
+      "id": "w147",
+      "range": {
+        "start_ms": 65900,
+        "end_ms": 66400
+      },
+      "text": "Yatmadan"
+    },
+    {
+      "id": "w148",
+      "range": {
+        "start_ms": 66400,
+        "end_ms": 66620
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w149",
+      "range": {
+        "start_ms": 66620,
+        "end_ms": 66960
+      },
+      "text": "saat"
+    },
+    {
+      "id": "w150",
+      "range": {
+        "start_ms": 66960,
+        "end_ms": 67320
+      },
+      "text": "önce"
+    },
+    {
+      "id": "w151",
+      "range": {
+        "start_ms": 67320,
+        "end_ms": 68020
+      },
+      "text": "ekranları"
+    },
+    {
+      "id": "w152",
+      "range": {
+        "start_ms": 68020,
+        "end_ms": 68580
+      },
+      "text": "kapatın,"
+    },
+    {
+      "id": "w153",
+      "range": {
+        "start_ms": 68860,
+        "end_ms": 69360
+      },
+      "text": "ışıkları"
+    },
+    {
+      "id": "w154",
+      "range": {
+        "start_ms": 69360,
+        "end_ms": 69740
+      },
+      "text": "kısın."
+    },
+    {
+      "id": "w155",
+      "range": {
+        "start_ms": 70000,
+        "end_ms": 70400
+      },
+      "text": "Üçüncü"
+    },
+    {
+      "id": "w156",
+      "range": {
+        "start_ms": 70400,
+        "end_ms": 70800
+      },
+      "text": "nokta"
+    },
+    {
+      "id": "w157",
+      "range": {
+        "start_ms": 70800,
+        "end_ms": 71260
+      },
+      "text": "kafein."
+    },
+    {
+      "id": "w158",
+      "range": {
+        "start_ms": 71420,
+        "end_ms": 71940
+      },
+      "text": "Kahveyi"
+    },
+    {
+      "id": "w159",
+      "range": {
+        "start_ms": 71940,
+        "end_ms": 72120
+      },
+      "text": "çok"
+    },
+    {
+      "id": "w160",
+      "range": {
+        "start_ms": 72120,
+        "end_ms": 72800
+      },
+      "text": "seviyoruz,"
+    },
+    {
+      "id": "w161",
+      "range": {
+        "start_ms": 72880,
+        "end_ms": 73520
+      },
+      "text": "biliyorum."
+    },
+    {
+      "id": "w162",
+      "range": {
+        "start_ms": 73660,
+        "end_ms": 73980
+      },
+      "text": "Ama"
+    },
+    {
+      "id": "w163",
+      "range": {
+        "start_ms": 73980,
+        "end_ms": 74500
+      },
+      "text": "kafeinin"
+    },
+    {
+      "id": "w164",
+      "range": {
+        "start_ms": 74500,
+        "end_ms": 75040
+      },
+      "text": "etkisi"
+    },
+    {
+      "id": "w165",
+      "range": {
+        "start_ms": 75040,
+        "end_ms": 75600
+      },
+      "text": "vücutta"
+    },
+    {
+      "id": "w166",
+      "range": {
+        "start_ms": 75600,
+        "end_ms": 75920
+      },
+      "text": "6"
+    },
+    {
+      "id": "w167",
+      "range": {
+        "start_ms": 75920,
+        "end_ms": 76300
+      },
+      "text": "saate"
+    },
+    {
+      "id": "w168",
+      "range": {
+        "start_ms": 76300,
+        "end_ms": 76640
+      },
+      "text": "kadar"
+    },
+    {
+      "id": "w169",
+      "range": {
+        "start_ms": 76640,
+        "end_ms": 77200
+      },
+      "text": "sürebiliyor."
+    },
+    {
+      "id": "w170",
+      "range": {
+        "start_ms": 77520,
+        "end_ms": 77920
+      },
+      "text": "Yani"
+    },
+    {
+      "id": "w171",
+      "range": {
+        "start_ms": 77920,
+        "end_ms": 78720
+      },
+      "text": "akşamüstü"
+    },
+    {
+      "id": "w172",
+      "range": {
+        "start_ms": 78720,
+        "end_ms": 79220
+      },
+      "text": "4'te"
+    },
+    {
+      "id": "w173",
+      "range": {
+        "start_ms": 79220,
+        "end_ms": 79880
+      },
+      "text": "içtiğiniz"
+    },
+    {
+      "id": "w174",
+      "range": {
+        "start_ms": 79880,
+        "end_ms": 80380
+      },
+      "text": "kahve,"
+    },
+    {
+      "id": "w175",
+      "range": {
+        "start_ms": 80660,
+        "end_ms": 80960
+      },
+      "text": "gece"
+    },
+    {
+      "id": "w176",
+      "range": {
+        "start_ms": 80960,
+        "end_ms": 81480
+      },
+      "text": "10'da"
+    },
+    {
+      "id": "w177",
+      "range": {
+        "start_ms": 81480,
+        "end_ms": 81760
+      },
+      "text": "hala"
+    },
+    {
+      "id": "w178",
+      "range": {
+        "start_ms": 81760,
+        "end_ms": 82040
+      },
+      "text": "sizi"
+    },
+    {
+      "id": "w179",
+      "range": {
+        "start_ms": 82040,
+        "end_ms": 82480
+      },
+      "text": "uyanık"
+    },
+    {
+      "id": "w180",
+      "range": {
+        "start_ms": 82480,
+        "end_ms": 82840
+      },
+      "text": "tutuyor"
+    },
+    {
+      "id": "w181",
+      "range": {
+        "start_ms": 82840,
+        "end_ms": 83200
+      },
+      "text": "olabilir."
+    },
+    {
+      "id": "w182",
+      "range": {
+        "start_ms": 83200,
+        "end_ms": 83960
+      },
+      "text": "Benim"
+    },
+    {
+      "id": "w183",
+      "range": {
+        "start_ms": 83960,
+        "end_ms": 84540
+      },
+      "text": "önerim,"
+    },
+    {
+      "id": "w184",
+      "range": {
+        "start_ms": 84820,
+        "end_ms": 85380
+      },
+      "text": "kahveyi"
+    },
+    {
+      "id": "w185",
+      "range": {
+        "start_ms": 85380,
+        "end_ms": 85820
+      },
+      "text": "öğleden"
+    },
+    {
+      "id": "w186",
+      "range": {
+        "start_ms": 85820,
+        "end_ms": 86220
+      },
+      "text": "sonra,"
+    },
+    {
+      "id": "w187",
+      "range": {
+        "start_ms": 86460,
+        "end_ms": 86740
+      },
+      "text": "ikiden"
+    },
+    {
+      "id": "w188",
+      "range": {
+        "start_ms": 86740,
+        "end_ms": 87120
+      },
+      "text": "sonra"
+    },
+    {
+      "id": "w189",
+      "range": {
+        "start_ms": 87120,
+        "end_ms": 87530
+      },
+      "text": "içmeyin."
+    },
+    {
+      "id": "w190",
+      "range": {
+        "start_ms": 88000,
+        "end_ms": 88640
+      },
+      "text": "Dördüncü"
+    },
+    {
+      "id": "w191",
+      "range": {
+        "start_ms": 88640,
+        "end_ms": 89060
+      },
+      "text": "nokta,"
+    },
+    {
+      "id": "w192",
+      "range": {
+        "start_ms": 89380,
+        "end_ms": 89760
+      },
+      "text": "yatağı"
+    },
+    {
+      "id": "w193",
+      "range": {
+        "start_ms": 89760,
+        "end_ms": 90460
+      },
+      "text": "yalnızca"
+    },
+    {
+      "id": "w194",
+      "range": {
+        "start_ms": 90460,
+        "end_ms": 90880
+      },
+      "text": "uyku"
+    },
+    {
+      "id": "w195",
+      "range": {
+        "start_ms": 90880,
+        "end_ms": 91160
+      },
+      "text": "için"
+    },
+    {
+      "id": "w196",
+      "range": {
+        "start_ms": 91160,
+        "end_ms": 91680
+      },
+      "text": "kullanın."
+    },
+    {
+      "id": "w197",
+      "range": {
+        "start_ms": 91960,
+        "end_ms": 92400
+      },
+      "text": "Yatakta"
+    },
+    {
+      "id": "w198",
+      "range": {
+        "start_ms": 92400,
+        "end_ms": 92900
+      },
+      "text": "telefona"
+    },
+    {
+      "id": "w199",
+      "range": {
+        "start_ms": 92900,
+        "end_ms": 93360
+      },
+      "text": "bakmak,"
+    },
+    {
+      "id": "w200",
+      "range": {
+        "start_ms": 93680,
+        "end_ms": 94040
+      },
+      "text": "dizi"
+    },
+    {
+      "id": "w201",
+      "range": {
+        "start_ms": 94040,
+        "end_ms": 94620
+      },
+      "text": "izlemek,"
+    },
+    {
+      "id": "w202",
+      "range": {
+        "start_ms": 94800,
+        "end_ms": 95060
+      },
+      "text": "iş"
+    },
+    {
+      "id": "w203",
+      "range": {
+        "start_ms": 95060,
+        "end_ms": 95700
+      },
+      "text": "yazışmaları"
+    },
+    {
+      "id": "w204",
+      "range": {
+        "start_ms": 95700,
+        "end_ms": 96040
+      },
+      "text": "yapmak"
+    },
+    {
+      "id": "w205",
+      "range": {
+        "start_ms": 96040,
+        "end_ms": 96640
+      },
+      "text": "beyninize"
+    },
+    {
+      "id": "w206",
+      "range": {
+        "start_ms": 96640,
+        "end_ms": 97120
+      },
+      "text": "yatağın"
+    },
+    {
+      "id": "w207",
+      "range": {
+        "start_ms": 97120,
+        "end_ms": 97500
+      },
+      "text": "uyanık"
+    },
+    {
+      "id": "w208",
+      "range": {
+        "start_ms": 97500,
+        "end_ms": 97860
+      },
+      "text": "kalma"
+    },
+    {
+      "id": "w209",
+      "range": {
+        "start_ms": 97860,
+        "end_ms": 98040
+      },
+      "text": "yeri"
+    },
+    {
+      "id": "w210",
+      "range": {
+        "start_ms": 98040,
+        "end_ms": 98520
+      },
+      "text": "olduğunu"
+    },
+    {
+      "id": "w211",
+      "range": {
+        "start_ms": 98520,
+        "end_ms": 99100
+      },
+      "text": "öğretiyor."
+    },
+    {
+      "id": "w212",
+      "range": {
+        "start_ms": 99380,
+        "end_ms": 99760
+      },
+      "text": "20"
+    },
+    {
+      "id": "w213",
+      "range": {
+        "start_ms": 99760,
+        "end_ms": 100100
+      },
+      "text": "dakika"
+    },
+    {
+      "id": "w214",
+      "range": {
+        "start_ms": 100100,
+        "end_ms": 100720
+      },
+      "text": "içinde"
+    },
+    {
+      "id": "w215",
+      "range": {
+        "start_ms": 100720,
+        "end_ms": 101760
+      },
+      "text": "uyuyamazsanız"
+    },
+    {
+      "id": "w216",
+      "range": {
+        "start_ms": 101760,
+        "end_ms": 102260
+      },
+      "text": "kalkın,"
+    },
+    {
+      "id": "w217",
+      "range": {
+        "start_ms": 102540,
+        "end_ms": 102800
+      },
+      "text": "loş"
+    },
+    {
+      "id": "w218",
+      "range": {
+        "start_ms": 102800,
+        "end_ms": 103220
+      },
+      "text": "ışıkta"
+    },
+    {
+      "id": "w219",
+      "range": {
+        "start_ms": 103220,
+        "end_ms": 103640
+      },
+      "text": "kitap"
+    },
+    {
+      "id": "w220",
+      "range": {
+        "start_ms": 103640,
+        "end_ms": 104080
+      },
+      "text": "okuyun,"
+    },
+    {
+      "id": "w221",
+      "range": {
+        "start_ms": 104340,
+        "end_ms": 104860
+      },
+      "text": "uykunuz"
+    },
+    {
+      "id": "w222",
+      "range": {
+        "start_ms": 104860,
+        "end_ms": 105300
+      },
+      "text": "gelince"
+    },
+    {
+      "id": "w223",
+      "range": {
+        "start_ms": 105300,
+        "end_ms": 105580
+      },
+      "text": "geri"
+    },
+    {
+      "id": "w224",
+      "range": {
+        "start_ms": 105580,
+        "end_ms": 105920
+      },
+      "text": "dönün."
+    },
+    {
+      "id": "w225",
+      "range": {
+        "start_ms": 105920,
+        "end_ms": 106400
+      },
+      "text": "Bir"
+    },
+    {
+      "id": "w226",
+      "range": {
+        "start_ms": 106400,
+        "end_ms": 106580
+      },
+      "text": "de"
+    },
+    {
+      "id": "w227",
+      "range": {
+        "start_ms": 106580,
+        "end_ms": 106800
+      },
+      "text": "şunu"
+    },
+    {
+      "id": "w228",
+      "range": {
+        "start_ms": 106800,
+        "end_ms": 107260
+      },
+      "text": "söylemem"
+    },
+    {
+      "id": "w229",
+      "range": {
+        "start_ms": 107260,
+        "end_ms": 107680
+      },
+      "text": "lazım,"
+    },
+    {
+      "id": "w230",
+      "range": {
+        "start_ms": 108000,
+        "end_ms": 108280
+      },
+      "text": "uyku"
+    },
+    {
+      "id": "w231",
+      "range": {
+        "start_ms": 108280,
+        "end_ms": 108800
+      },
+      "text": "ilacını"
+    },
+    {
+      "id": "w232",
+      "range": {
+        "start_ms": 108800,
+        "end_ms": 109180
+      },
+      "text": "kendi"
+    },
+    {
+      "id": "w233",
+      "range": {
+        "start_ms": 109180,
+        "end_ms": 109900
+      },
+      "text": "başınıza"
+    },
+    {
+      "id": "w234",
+      "range": {
+        "start_ms": 109900,
+        "end_ms": 110580
+      },
+      "text": "kesinlikle"
+    },
+    {
+      "id": "w235",
+      "range": {
+        "start_ms": 110580,
+        "end_ms": 111180
+      },
+      "text": "kullanmayın."
+    },
+    {
+      "id": "w236",
+      "range": {
+        "start_ms": 111380,
+        "end_ms": 111860
+      },
+      "text": "Bazı"
+    },
+    {
+      "id": "w237",
+      "range": {
+        "start_ms": 111860,
+        "end_ms": 112420
+      },
+      "text": "ilaçlar"
+    },
+    {
+      "id": "w238",
+      "range": {
+        "start_ms": 112420,
+        "end_ms": 113040
+      },
+      "text": "bağımlılık"
+    },
+    {
+      "id": "w239",
+      "range": {
+        "start_ms": 113040,
+        "end_ms": 113580
+      },
+      "text": "yapabiliyor"
+    },
+    {
+      "id": "w240",
+      "range": {
+        "start_ms": 113580,
+        "end_ms": 113920
+      },
+      "text": "ve"
+    },
+    {
+      "id": "w241",
+      "range": {
+        "start_ms": 113920,
+        "end_ms": 114520
+      },
+      "text": "uykunun"
+    },
+    {
+      "id": "w242",
+      "range": {
+        "start_ms": 114520,
+        "end_ms": 115200
+      },
+      "text": "kalitesini"
+    },
+    {
+      "id": "w243",
+      "range": {
+        "start_ms": 115200,
+        "end_ms": 115680
+      },
+      "text": "bozuyor."
+    },
+    {
+      "id": "w244",
+      "range": {
+        "start_ms": 115900,
+        "end_ms": 116240
+      },
+      "text": "Uyku"
+    },
+    {
+      "id": "w245",
+      "range": {
+        "start_ms": 116240,
+        "end_ms": 116820
+      },
+      "text": "sorununuz"
+    },
+    {
+      "id": "w246",
+      "range": {
+        "start_ms": 116820,
+        "end_ms": 117020
+      },
+      "text": "3"
+    },
+    {
+      "id": "w247",
+      "range": {
+        "start_ms": 117020,
+        "end_ms": 117420
+      },
+      "text": "aydan"
+    },
+    {
+      "id": "w248",
+      "range": {
+        "start_ms": 117420,
+        "end_ms": 117700
+      },
+      "text": "uzun"
+    },
+    {
+      "id": "w249",
+      "range": {
+        "start_ms": 117700,
+        "end_ms": 118240
+      },
+      "text": "sürüyorsa"
+    },
+    {
+      "id": "w250",
+      "range": {
+        "start_ms": 118240,
+        "end_ms": 118780
+      },
+      "text": "mutlaka"
+    },
+    {
+      "id": "w251",
+      "range": {
+        "start_ms": 118780,
+        "end_ms": 119060
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w252",
+      "range": {
+        "start_ms": 119060,
+        "end_ms": 119440
+      },
+      "text": "uzmana"
+    },
+    {
+      "id": "w253",
+      "range": {
+        "start_ms": 119440,
+        "end_ms": 120000
+      },
+      "text": "başvurun."
+    },
+    {
+      "id": "w254",
+      "range": {
+        "start_ms": 120280,
+        "end_ms": 120580
+      },
+      "text": "Son"
+    },
+    {
+      "id": "w255",
+      "range": {
+        "start_ms": 120580,
+        "end_ms": 121060
+      },
+      "text": "olarak"
+    },
+    {
+      "id": "w256",
+      "range": {
+        "start_ms": 121060,
+        "end_ms": 121500
+      },
+      "text": "öğle"
+    },
+    {
+      "id": "w257",
+      "range": {
+        "start_ms": 121500,
+        "end_ms": 122160
+      },
+      "text": "uykusu."
+    },
+    {
+      "id": "w258",
+      "range": {
+        "start_ms": 122240,
+        "end_ms": 122680
+      },
+      "text": "Kısa"
+    },
+    {
+      "id": "w259",
+      "range": {
+        "start_ms": 122680,
+        "end_ms": 122880
+      },
+      "text": "bir"
+    },
+    {
+      "id": "w260",
+      "range": {
+        "start_ms": 122880,
+        "end_ms": 123160
+      },
+      "text": "öğle"
+    },
+    {
+      "id": "w261",
+      "range": {
+        "start_ms": 123160,
+        "end_ms": 123720
+      },
+      "text": "uykusu"
+    },
+    {
+      "id": "w262",
+      "range": {
+        "start_ms": 123720,
+        "end_ms": 124140
+      },
+      "text": "aslında"
+    },
+    {
+      "id": "w263",
+      "range": {
+        "start_ms": 124140,
+        "end_ms": 124480
+      },
+      "text": "çok"
+    },
+    {
+      "id": "w264",
+      "range": {
+        "start_ms": 124480,
+        "end_ms": 125020
+      },
+      "text": "faydalı."
+    },
+    {
+      "id": "w265",
+      "range": {
+        "start_ms": 125160,
+        "end_ms": 125460
+      },
+      "text": "Ama"
+    },
+    {
+      "id": "w266",
+      "range": {
+        "start_ms": 125460,
+        "end_ms": 125740
+      },
+      "text": "20"
+    },
+    {
+      "id": "w267",
+      "range": {
+        "start_ms": 125740,
+        "end_ms": 126420
+      },
+      "text": "dakikayı"
+    },
+    {
+      "id": "w268",
+      "range": {
+        "start_ms": 126420,
+        "end_ms": 127000
+      },
+      "text": "geçmesin"
+    },
+    {
+      "id": "w269",
+      "range": {
+        "start_ms": 127000,
+        "end_ms": 127240
+      },
+      "text": "ve"
+    },
+    {
+      "id": "w270",
+      "range": {
+        "start_ms": 127240,
+        "end_ms": 127740
+      },
+      "text": "öğleden"
+    },
+    {
+      "id": "w271",
+      "range": {
+        "start_ms": 127740,
+        "end_ms": 128080
+      },
+      "text": "sonra"
+    },
+    {
+      "id": "w272",
+      "range": {
+        "start_ms": 128080,
+        "end_ms": 128640
+      },
+      "text": "3'ten"
+    },
+    {
+      "id": "w273",
+      "range": {
+        "start_ms": 128640,
+        "end_ms": 129060
+      },
+      "text": "sonra"
+    },
+    {
+      "id": "w274",
+      "range": {
+        "start_ms": 129060,
+        "end_ms": 129900
+      },
+      "text": "olmasın."
+    },
+    {
+      "id": "w275",
+      "range": {
+        "start_ms": 130140,
+        "end_ms": 130580
+      },
+      "text": "Yoksa"
+    },
+    {
+      "id": "w276",
+      "range": {
+        "start_ms": 130580,
+        "end_ms": 130920
+      },
+      "text": "gece"
+    },
+    {
+      "id": "w277",
+      "range": {
+        "start_ms": 130920,
+        "end_ms": 131620
+      },
+      "text": "uykunuzu"
+    },
+    {
+      "id": "w278",
+      "range": {
+        "start_ms": 131620,
+        "end_ms": 132360
+      },
+      "text": "çalarsınız."
+    },
+    {
+      "id": "w279",
+      "range": {
+        "start_ms": 132360,
+        "end_ms": 133340
+      },
+      "text": "Özetleyelim,"
+    },
+    {
+      "id": "w280",
+      "range": {
+        "start_ms": 133620,
+        "end_ms": 133800
+      },
+      "text": "her"
+    },
+    {
+      "id": "w281",
+      "range": {
+        "start_ms": 133800,
+        "end_ms": 134040
+      },
+      "text": "gün"
+    },
+    {
+      "id": "w282",
+      "range": {
+        "start_ms": 134040,
+        "end_ms": 134460
+      },
+      "text": "aynı"
+    },
+    {
+      "id": "w283",
+      "range": {
+        "start_ms": 134460,
+        "end_ms": 135000
+      },
+      "text": "saatte"
+    },
+    {
+      "id": "w284",
+      "range": {
+        "start_ms": 135000,
+        "end_ms": 135480
+      },
+      "text": "kalkın,"
+    },
+    {
+      "id": "w285",
+      "range": {
+        "start_ms": 135780,
+        "end_ms": 136140
+      },
+      "text": "sabah"
+    },
+    {
+      "id": "w286",
+      "range": {
+        "start_ms": 136140,
+        "end_ms": 136420
+      },
+      "text": "ışık"
+    },
+    {
+      "id": "w287",
+      "range": {
+        "start_ms": 136420,
+        "end_ms": 136700
+      },
+      "text": "alın,"
+    },
+    {
+      "id": "w288",
+      "range": {
+        "start_ms": 136980,
+        "end_ms": 137300
+      },
+      "text": "akşam"
+    },
+    {
+      "id": "w289",
+      "range": {
+        "start_ms": 137300,
+        "end_ms": 137900
+      },
+      "text": "ekranı"
+    },
+    {
+      "id": "w290",
+      "range": {
+        "start_ms": 137900,
+        "end_ms": 138440
+      },
+      "text": "kapatın,"
+    },
+    {
+      "id": "w291",
+      "range": {
+        "start_ms": 138740,
+        "end_ms": 139320
+      },
+      "text": "kahveyi"
+    },
+    {
+      "id": "w292",
+      "range": {
+        "start_ms": 139320,
+        "end_ms": 139760
+      },
+      "text": "öğleden"
+    },
+    {
+      "id": "w293",
+      "range": {
+        "start_ms": 139760,
+        "end_ms": 140080
+      },
+      "text": "sonra"
+    },
+    {
+      "id": "w294",
+      "range": {
+        "start_ms": 140080,
+        "end_ms": 140620
+      },
+      "text": "bırakın"
+    },
+    {
+      "id": "w295",
+      "range": {
+        "start_ms": 140620,
+        "end_ms": 140840
+      },
+      "text": "ve"
+    },
+    {
+      "id": "w296",
+      "range": {
+        "start_ms": 140840,
+        "end_ms": 141260
+      },
+      "text": "yatağı"
+    },
+    {
+      "id": "w297",
+      "range": {
+        "start_ms": 141260,
+        "end_ms": 141900
+      },
+      "text": "yalnızca"
+    },
+    {
+      "id": "w298",
+      "range": {
+        "start_ms": 141900,
+        "end_ms": 142340
+      },
+      "text": "uyku"
+    },
+    {
+      "id": "w299",
+      "range": {
+        "start_ms": 142340,
+        "end_ms": 142620
+      },
+      "text": "için"
+    },
+    {
+      "id": "w300",
+      "range": {
+        "start_ms": 142620,
+        "end_ms": 143160
+      },
+      "text": "kullanın."
+    },
+    {
+      "id": "w301",
+      "range": {
+        "start_ms": 143380,
+        "end_ms": 143580
+      },
+      "text": "Bu"
+    },
+    {
+      "id": "w302",
+      "range": {
+        "start_ms": 143580,
+        "end_ms": 143880
+      },
+      "text": "5"
+    },
+    {
+      "id": "w303",
+      "range": {
+        "start_ms": 143880,
+        "end_ms": 144680
+      },
+      "text": "alışkanlığı"
+    },
+    {
+      "id": "w304",
+      "range": {
+        "start_ms": 144680,
+        "end_ms": 144880
+      },
+      "text": "2"
+    },
+    {
+      "id": "w305",
+      "range": {
+        "start_ms": 144880,
+        "end_ms": 145320
+      },
+      "text": "hafta"
+    },
+    {
+      "id": "w306",
+      "range": {
+        "start_ms": 145320,
+        "end_ms": 145740
+      },
+      "text": "deneyin,"
+    },
+    {
+      "id": "w307",
+      "range": {
+        "start_ms": 146000,
+        "end_ms": 146380
+      },
+      "text": "farkı"
+    },
+    {
+      "id": "w308",
+      "range": {
+        "start_ms": 146380,
+        "end_ms": 146800
+      },
+      "text": "kendiniz"
+    },
+    {
+      "id": "w309",
+      "range": {
+        "start_ms": 146800,
+        "end_ms": 147560
+      },
+      "text": "göreceksiniz."
+    },
+    {
+      "id": "w310",
+      "range": {
+        "start_ms": 147820,
+        "end_ms": 148420
+      },
+      "text": "Sağlıklı"
+    },
+    {
+      "id": "w311",
+      "range": {
+        "start_ms": 148420,
+        "end_ms": 148900
+      },
+      "text": "günler"
+    },
+    {
+      "id": "w312",
+      "range": {
+        "start_ms": 148900,
+        "end_ms": 149260
+      },
+      "text": "dilerim."
+    },
+    {
+      "id": "w313",
+      "range": {
+        "start_ms": 149260,
+        "end_ms": 149320
+      },
+      "text": "İzlediğiniz"
+    },
+    {
+      "id": "w314",
+      "range": {
+        "start_ms": 149320,
+        "end_ms": 149321
+      },
+      "text": "için"
+    },
+    {
+      "id": "w315",
+      "range": {
+        "start_ms": 149320,
+        "end_ms": 149321
+      },
+      "text": "teşekkür"
+    },
+    {
+      "id": "w316",
+      "range": {
+        "start_ms": 149320,
+        "end_ms": 149321
+      },
+      "text": "ederim."
+    }
+  ],
+  "sentences": [
+    {
+      "id": "s1",
+      "range": {
+        "start_ms": 0,
+        "end_ms": 1140
+      },
+      "text": "Merhaba arkadaşlar.",
+      "word_ids": [
+        "w1",
+        "w2"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s2",
+      "range": {
+        "start_ms": 1420,
+        "end_ms": 6200
+      },
+      "text": "Bugün size uyku ile ilgili çok sık yapılan bir hattadan bahsetmek istiyorum.",
+      "word_ids": [
+        "w3",
+        "w4",
+        "w5",
+        "w6",
+        "w7",
+        "w8",
+        "w9",
+        "w10",
+        "w11",
+        "w12",
+        "w13",
+        "w14"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s3",
+      "range": {
+        "start_ms": 6600,
+        "end_ms": 11780
+      },
+      "text": "Birçok kişi hafta içi az uyuyup hafta sonu uykusunu telafi edebileceğini düşünüyor.",
+      "word_ids": [
+        "w15",
+        "w16",
+        "w17",
+        "w18",
+        "w19",
+        "w20",
+        "w21",
+        "w22",
+        "w23",
+        "w24",
+        "w25",
+        "w26"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s4",
+      "range": {
+        "start_ms": 11940,
+        "end_ms": 13940
+      },
+      "text": "Ama durum maalesef böyle değil.",
+      "word_ids": [
+        "w27",
+        "w28",
+        "w29",
+        "w30",
+        "w31"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s5",
+      "range": {
+        "start_ms": 14180,
+        "end_ms": 15220
+      },
+      "text": "Önce şunu bilelim.",
+      "word_ids": [
+        "w32",
+        "w33",
+        "w34"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s6",
+      "range": {
+        "start_ms": 15600,
+        "end_ms": 17320
+      },
+      "text": "Vücudumuzun bir iç saati var.",
+      "word_ids": [
+        "w35",
+        "w36",
+        "w37",
+        "w38",
+        "w39"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s7",
+      "range": {
+        "start_ms": 17540,
+        "end_ms": 23340
+      },
+      "text": "Bu saat her gün aynı saatte uyanmamızı ve aynı saatte uykumuzun gelmesini sağlıyor.",
+      "word_ids": [
+        "w40",
+        "w41",
+        "w42",
+        "w43",
+        "w44",
+        "w45",
+        "w46",
+        "w47",
+        "w48",
+        "w49",
+        "w50",
+        "w51",
+        "w52"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s8",
+      "range": {
+        "start_ms": 23620,
+        "end_ms": 27900
+      },
+      "text": "Hafta sonu öğlene kadar uyuduğunuzda bu saati ileri almış oluyorsunuz.",
+      "word_ids": [
+        "w53",
+        "w54",
+        "w55",
+        "w56",
+        "w57",
+        "w58",
+        "w59",
+        "w60",
+        "w61",
+        "w62"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s9",
+      "range": {
+        "start_ms": 27900,
+        "end_ms": 33280
+      },
+      "text": "Pazartesi sabahı ise sanki başka bir ülkeden gelmiş gibi yorgun kalkıyorsunuz.",
+      "word_ids": [
+        "w63",
+        "w64",
+        "w65",
+        "w66",
+        "w67",
+        "w68",
+        "w69",
+        "w70",
+        "w71",
+        "w72",
+        "w73"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s10",
+      "range": {
+        "start_ms": 33360,
+        "end_ms": 35120
+      },
+      "text": "Buna sosyal jetlag deniyor.",
+      "word_ids": [
+        "w74",
+        "w75",
+        "w76",
+        "w77"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s11",
+      "range": {
+        "start_ms": 35400,
+        "end_ms": 36600
+      },
+      "text": "Peki ne yapmalıyız?",
+      "word_ids": [
+        "w78",
+        "w79",
+        "w80"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s12",
+      "range": {
+        "start_ms": 36760,
+        "end_ms": 40120
+      },
+      "text": "En önemli kural şu, her gün aynı saatte kalkın.",
+      "word_ids": [
+        "w81",
+        "w82",
+        "w83",
+        "w84",
+        "w85",
+        "w86",
+        "w87",
+        "w88",
+        "w89"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s13",
+      "range": {
+        "start_ms": 40300,
+        "end_ms": 41660
+      },
+      "text": "Hafta sonu da dahil.",
+      "word_ids": [
+        "w90",
+        "w91",
+        "w92",
+        "w93"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s14",
+      "range": {
+        "start_ms": 41800,
+        "end_ms": 45980
+      },
+      "text": "Uyku saatiniz biraz oynayabilir ama kalkış saatiniz sabit kalsın.",
+      "word_ids": [
+        "w94",
+        "w95",
+        "w96",
+        "w97",
+        "w98",
+        "w99",
+        "w100",
+        "w101",
+        "w102"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s15",
+      "range": {
+        "start_ms": 46140,
+        "end_ms": 49980
+      },
+      "text": "Bu tek alışkanlık, birçok ilaçtan daha etkili olabilir.",
+      "word_ids": [
+        "w103",
+        "w104",
+        "w105",
+        "w106",
+        "w107",
+        "w108",
+        "w109",
+        "w110"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s16",
+      "range": {
+        "start_ms": 50260,
+        "end_ms": 52060
+      },
+      "text": "İkinci önemli nokta ışık.",
+      "word_ids": [
+        "w111",
+        "w112",
+        "w113",
+        "w114"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s17",
+      "range": {
+        "start_ms": 52300,
+        "end_ms": 56420
+      },
+      "text": "Sabah kalktıktan sonraki ilk yarım saat içinde gün ışığı alın.",
+      "word_ids": [
+        "w115",
+        "w116",
+        "w117",
+        "w118",
+        "w119",
+        "w120",
+        "w121",
+        "w122",
+        "w123",
+        "w124"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s18",
+      "range": {
+        "start_ms": 56420,
+        "end_ms": 60480
+      },
+      "text": "Balkona çıkın, pencereyi açın ya da kısa bir yürüyüş yapın.",
+      "word_ids": [
+        "w125",
+        "w126",
+        "w127",
+        "w128",
+        "w129",
+        "w130",
+        "w131",
+        "w132",
+        "w133",
+        "w134"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s19",
+      "range": {
+        "start_ms": 60660,
+        "end_ms": 63480
+      },
+      "text": "Gün ışığı iç saatinize sabah olduğunu söyler.",
+      "word_ids": [
+        "w135",
+        "w136",
+        "w137",
+        "w138",
+        "w139",
+        "w140",
+        "w141"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s20",
+      "range": {
+        "start_ms": 63660,
+        "end_ms": 65560
+      },
+      "text": "Akşam ise tam tersini yapın.",
+      "word_ids": [
+        "w142",
+        "w143",
+        "w144",
+        "w145",
+        "w146"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s21",
+      "range": {
+        "start_ms": 65900,
+        "end_ms": 69740
+      },
+      "text": "Yatmadan bir saat önce ekranları kapatın, ışıkları kısın.",
+      "word_ids": [
+        "w147",
+        "w148",
+        "w149",
+        "w150",
+        "w151",
+        "w152",
+        "w153",
+        "w154"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s22",
+      "range": {
+        "start_ms": 70000,
+        "end_ms": 71260
+      },
+      "text": "Üçüncü nokta kafein.",
+      "word_ids": [
+        "w155",
+        "w156",
+        "w157"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s23",
+      "range": {
+        "start_ms": 71420,
+        "end_ms": 73520
+      },
+      "text": "Kahveyi çok seviyoruz, biliyorum.",
+      "word_ids": [
+        "w158",
+        "w159",
+        "w160",
+        "w161"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s24",
+      "range": {
+        "start_ms": 73660,
+        "end_ms": 77200
+      },
+      "text": "Ama kafeinin etkisi vücutta 6 saate kadar sürebiliyor.",
+      "word_ids": [
+        "w162",
+        "w163",
+        "w164",
+        "w165",
+        "w166",
+        "w167",
+        "w168",
+        "w169"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s25",
+      "range": {
+        "start_ms": 77520,
+        "end_ms": 83200
+      },
+      "text": "Yani akşamüstü 4'te içtiğiniz kahve, gece 10'da hala sizi uyanık tutuyor olabilir.",
+      "word_ids": [
+        "w170",
+        "w171",
+        "w172",
+        "w173",
+        "w174",
+        "w175",
+        "w176",
+        "w177",
+        "w178",
+        "w179",
+        "w180",
+        "w181"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s26",
+      "range": {
+        "start_ms": 83200,
+        "end_ms": 87530
+      },
+      "text": "Benim önerim, kahveyi öğleden sonra, ikiden sonra içmeyin.",
+      "word_ids": [
+        "w182",
+        "w183",
+        "w184",
+        "w185",
+        "w186",
+        "w187",
+        "w188",
+        "w189"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s27",
+      "range": {
+        "start_ms": 88000,
+        "end_ms": 91680
+      },
+      "text": "Dördüncü nokta, yatağı yalnızca uyku için kullanın.",
+      "word_ids": [
+        "w190",
+        "w191",
+        "w192",
+        "w193",
+        "w194",
+        "w195",
+        "w196"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s28",
+      "range": {
+        "start_ms": 91960,
+        "end_ms": 99100
+      },
+      "text": "Yatakta telefona bakmak, dizi izlemek, iş yazışmaları yapmak beyninize yatağın uyanık kalma yeri olduğunu öğretiyor.",
+      "word_ids": [
+        "w197",
+        "w198",
+        "w199",
+        "w200",
+        "w201",
+        "w202",
+        "w203",
+        "w204",
+        "w205",
+        "w206",
+        "w207",
+        "w208",
+        "w209",
+        "w210",
+        "w211"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s29",
+      "range": {
+        "start_ms": 99380,
+        "end_ms": 105920
+      },
+      "text": "20 dakika içinde uyuyamazsanız kalkın, loş ışıkta kitap okuyun, uykunuz gelince geri dönün.",
+      "word_ids": [
+        "w212",
+        "w213",
+        "w214",
+        "w215",
+        "w216",
+        "w217",
+        "w218",
+        "w219",
+        "w220",
+        "w221",
+        "w222",
+        "w223",
+        "w224"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s30",
+      "range": {
+        "start_ms": 105920,
+        "end_ms": 111180
+      },
+      "text": "Bir de şunu söylemem lazım, uyku ilacını kendi başınıza kesinlikle kullanmayın.",
+      "word_ids": [
+        "w225",
+        "w226",
+        "w227",
+        "w228",
+        "w229",
+        "w230",
+        "w231",
+        "w232",
+        "w233",
+        "w234",
+        "w235"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s31",
+      "range": {
+        "start_ms": 111380,
+        "end_ms": 115680
+      },
+      "text": "Bazı ilaçlar bağımlılık yapabiliyor ve uykunun kalitesini bozuyor.",
+      "word_ids": [
+        "w236",
+        "w237",
+        "w238",
+        "w239",
+        "w240",
+        "w241",
+        "w242",
+        "w243"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s32",
+      "range": {
+        "start_ms": 115900,
+        "end_ms": 120000
+      },
+      "text": "Uyku sorununuz 3 aydan uzun sürüyorsa mutlaka bir uzmana başvurun.",
+      "word_ids": [
+        "w244",
+        "w245",
+        "w246",
+        "w247",
+        "w248",
+        "w249",
+        "w250",
+        "w251",
+        "w252",
+        "w253"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s33",
+      "range": {
+        "start_ms": 120280,
+        "end_ms": 122160
+      },
+      "text": "Son olarak öğle uykusu.",
+      "word_ids": [
+        "w254",
+        "w255",
+        "w256",
+        "w257"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s34",
+      "range": {
+        "start_ms": 122240,
+        "end_ms": 125020
+      },
+      "text": "Kısa bir öğle uykusu aslında çok faydalı.",
+      "word_ids": [
+        "w258",
+        "w259",
+        "w260",
+        "w261",
+        "w262",
+        "w263",
+        "w264"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s35",
+      "range": {
+        "start_ms": 125160,
+        "end_ms": 129900
+      },
+      "text": "Ama 20 dakikayı geçmesin ve öğleden sonra 3'ten sonra olmasın.",
+      "word_ids": [
+        "w265",
+        "w266",
+        "w267",
+        "w268",
+        "w269",
+        "w270",
+        "w271",
+        "w272",
+        "w273",
+        "w274"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s36",
+      "range": {
+        "start_ms": 130140,
+        "end_ms": 132360
+      },
+      "text": "Yoksa gece uykunuzu çalarsınız.",
+      "word_ids": [
+        "w275",
+        "w276",
+        "w277",
+        "w278"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s37",
+      "range": {
+        "start_ms": 132360,
+        "end_ms": 143160
+      },
+      "text": "Özetleyelim, her gün aynı saatte kalkın, sabah ışık alın, akşam ekranı kapatın, kahveyi öğleden sonra bırakın ve yatağı yalnızca uyku için kullanın.",
+      "word_ids": [
+        "w279",
+        "w280",
+        "w281",
+        "w282",
+        "w283",
+        "w284",
+        "w285",
+        "w286",
+        "w287",
+        "w288",
+        "w289",
+        "w290",
+        "w291",
+        "w292",
+        "w293",
+        "w294",
+        "w295",
+        "w296",
+        "w297",
+        "w298",
+        "w299",
+        "w300"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s38",
+      "range": {
+        "start_ms": 143380,
+        "end_ms": 147560
+      },
+      "text": "Bu 5 alışkanlığı 2 hafta deneyin, farkı kendiniz göreceksiniz.",
+      "word_ids": [
+        "w301",
+        "w302",
+        "w303",
+        "w304",
+        "w305",
+        "w306",
+        "w307",
+        "w308",
+        "w309"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s39",
+      "range": {
+        "start_ms": 147820,
+        "end_ms": 149260
+      },
+      "text": "Sağlıklı günler dilerim.",
+      "word_ids": [
+        "w310",
+        "w311",
+        "w312"
+      ],
+      "complete": true,
+      "flags": []
+    },
+    {
+      "id": "s40",
+      "range": {
+        "start_ms": 149260,
+        "end_ms": 149321
+      },
+      "text": "İzlediğiniz için teşekkür ederim.",
+      "word_ids": [
+        "w313",
+        "w314",
+        "w315",
+        "w316"
+      ],
+      "complete": true,
+      "flags": []
+    }
+  ]
+}
