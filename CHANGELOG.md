@@ -5,6 +5,20 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-16
+
+### Added
+
+- README showcase in English and Turkish: logo, badges, synthetic hero GIF, screenshots of the desktop app (including the Kadraj tab), before/after frame, Mermaid pipeline, caption template example, M2 measurements, ethics and permission section and roadmap.
+- `docs/benchmarks.md` with the first M2 Air measurements (synthetic Turkish recordings) and `docs/release-notes/v1.0.0.md`.
+- `scripts/make_demo.sh` and `scripts/make_screenshots.py` build the hero GIF, before/after frame and screenshots from synthetic media only. `scripts/check_readme.sh` verifies the README commands in a clean copy.
+
+### Changed
+
+- Quick start is four commands and installs the desktop app and speech recognition together (`uv sync --group gui --group asr`).
+- `THIRD_PARTY_NOTICES.md` lists the licenses of runtime dependencies (including PySide6 under the LGPL), FFmpeg and the Whisper models.
+- First stable release. Tested only with synthetic and text-to-speech recordings; a field trial on a permitted real broadcast is still pending (see the release notes).
+
 ## [0.6.0] - 2026-12-16
 
 ### Added
@@ -143,7 +157,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables.
 - Captions keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px and skip punctuation when highlighting speech.
 
-[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.3.0...v0.4.0

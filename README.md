@@ -1,142 +1,159 @@
-# Klipper
+<p align="center"><img src="docs/assets/logo.svg" alt="Klipper" width="360"></p>
+
+<p align="center">Turn long Turkish recordings into captioned vertical clips on your own Mac, offline and free.</p>
 
 [Türkçe](README.tr.md)
 
-[![CI](https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml/badge.svg)](https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml)
-![Version](https://img.shields.io/github/v/release/kayraozerk/klipper-tr?include_prereleases)
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![Target](https://img.shields.io/badge/target-Apple%20Silicon-black)
-[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+<p align="center">
+<a href="https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml"><img src="https://github.com/kayraozerk/klipper-tr/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+<img src="https://img.shields.io/github/v/release/kayraozerk/klipper-tr?include_prereleases" alt="Version">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT"></a>
+<img src="https://img.shields.io/badge/Python-3.11-blue" alt="Python 3.11">
+<img src="https://img.shields.io/badge/target-Apple%20Silicon-black" alt="Apple Silicon">
+</p>
 
-Klipper aims to turn long Turkish broadcasts into captioned vertical clips on your own computer.
+<p align="center"><img src="docs/assets/hero.gif" alt="A captioned vertical clip made by Klipper from a synthetic demo recording" width="270"></p>
 
-**v0.6.0** — a Turkish desktop app (`klipper gui`) and the `klipper auto` command turn a Turkish recording into captioned vertical clips
-on Apple Silicon, fully offline after a one-time model download. Watch every
-clip before sharing it, because `auto` approves clips automatically.
+<sub>The demo above uses a synthetic test video and a text-to-speech voice, not a real recording.</sub>
 
-## Quick start
-
-On macOS with Apple Silicon and [Homebrew](https://brew.sh):
-
-```sh
-brew install ffmpeg uv git
-git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
-uv sync --group asr
-uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs internet
-uv run klipper auto ~/Desktop/video.mp4
-```
-
-Klipper prefers Turkish audio and checks the spoken language. Use `--audio-track N` with `auto` or `init` to select a track, counting from zero.
-
-Klipper puts each recording's clips and sidecars in `çıktılar/<video name>/`
-in the checkout, using `c1.mp4`, `c1.srt`, `c1.json` and so on. The folder
-keeps the source filename's Turkish letters and spaces and drops the extension
-and unsafe characters. Project files, transcripts, caches and proofs live
-under `.klipper/` inside the video's folder.
-The same recording and audio track resume the existing project. A different track gets its own folder. Use `--fresh` to start a
-new one in `<video name> (2)/`. The root can be set with `--out` or
-`KLIPPER_OUTPUT_DIR`. Without a checkout, it defaults to `~/Movies/Klipper`.
-
-A step-by-step guide in Turkish is in [docs/kullanim.md](docs/kullanim.md).
-
-For the desktop app, run `uv sync --group gui` and then `uv run klipper gui` after downloading the model.
-The desktop quick workflow saves clips in `çıktılar/<recording>/`.
+> **Status.** v1.0.0, the first stable release. Klipper is Turkish-first and
+> its desktop app is in Turkish. It has been tested with synthetic and
+> text-to-speech recordings; a field trial on a real broadcast is pending, so
+> see the [release notes](docs/release-notes/v1.0.0.md).
 
 ## Why Klipper?
 
-The goal is a free, offline workflow for Turkish speech. You can add names for
-transcription, review captions in a proof and approve it before exporting.
-Klipper does not publish clips. Use recordings you own or have permission to edit.
+- **Offline and free.** After a one-time model download, transcription, clip selection and rendering all run on your computer. No account, no upload.
+- **Careful with Turkish.** Whisper large-v3-turbo with a vocabulary of names you maintain, a spoken-language check, audio-track selection, and selection rules that read Turkish sentence structure.
+- **Framing you choose.** Fit the whole picture, or use a fixed 9:16 crop with protected regions (logo, guest) and a lower-third-aware caption position; loudness is normalized in two passes (-14 LUFS is the default target of the bundled templates).
+- **You stay in control.** Every candidate shows why it was picked and what to double-check (negations, advice, names). Correct times and captions, watch a proof, approve it, then export. Every CLI command is also available in the desktop app.
 
-## Status and roadmap
+## Quick start
+
+On macOS with Apple Silicon, [Homebrew](https://brew.sh) installed:
+
+```sh
+brew install ffmpeg-full uv git && export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
+git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
+uv sync --group gui --group asr
+uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs internet
+uv run klipper gui                                        # desktop app (Turkish)
+```
+
+Prefer the terminal? Run `uv run klipper auto ~/Desktop/video.mp4` instead of
+the last command. Clips land in `çıktılar/<video name>/` as `c1.mp4`,
+`c1.srt` and `c1.json`.
+
+**Offline preparation.** Only `brew install`, `git clone`, `uv sync` and the
+model download need internet. Afterwards run with `uv run --offline` and
+Klipper works with the network off. `uv run klipper doctor` checks FFmpeg
+(with libass and loudnorm), Python, Apple Silicon and free disk; `uv run klipper doctor --json-progress` also reports the model, the font and offline mode.
+The `ffmpeg-full` formula includes libass, which captions need; add its `bin` directory to your shell profile's `PATH` to keep it.
+
+Full guide (in Turkish): [docs/kullanim.md](docs/kullanim.md).
+
+## Screenshots
+
+| Start | Candidates |
+| --- | --- |
+| ![Start screen](docs/assets/screen-home.png) | ![Candidate review](docs/assets/screen-candidates.png) |
+| **Edit (time, captions)** | **Framing (crop and protected regions)** |
+| ![Edit screen](docs/assets/screen-edit.png) | ![Framing tab](docs/assets/screen-framing.png) |
+| **Tools (every CLI command as a form)** | |
+| ![Tools screen](docs/assets/screen-tools.png) | |
+
+**Before and after:** a source frame (left) and the captioned 9:16 clip (right), from the synthetic demo.
+
+![Before and after](docs/assets/before-after.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Video file<br/>with an audio stream] --> B[Pick audio track<br/>and language check]
+    B --> C[Offline transcription<br/>Whisper on MLX]
+    C --> D[Clip candidates<br/>30-60 s, with reasons and warnings]
+    D --> E[Edit<br/>times, captions, names]
+    E --> F[Proof<br/>watch the full clip]
+    F --> G[Approve]
+    G --> H[Export<br/>MP4 + SRT + JSON receipt]
+```
+
+`klipper auto` runs the whole line and approves clips automatically; the desktop
+app and CLI also let you do each step yourself.
+
+## Caption templates
+
+Brand templates are small YAML files in `sablonlar/`:
+
+```yaml
+ad: reels
+font: {aile: Inter, kalinlik: 700, boyut: 68, dizin: fonts/}
+renk: {metin: "#FFFFFF", kontur: "#000000", vurgu: "#FFE45E", kutu: null, dolgu: "#000000"}
+altyazi: {y_konum: 0.72, max_satir: 2, buyuk_harf: true, max_kr_sn: 17, kontur_px: 7, grup_kelime: 3}
+ust_bant: {metin: "{konuk_adi} · {program}", y: 0.12, goster: false}
+logo: null
+ses: {lufs: -14}
+```
+
+## Measured on an M2
+
+Apple M2 MacBook Air, 16 GB, synthetic Turkish recordings (147 s interview, 149 s monologue):
+
+| What | Result |
+| --- | --- |
+| Transcription only, large-v3-turbo | 19.5 s, 1.9 GB peak |
+| Transcription only, small | 11.8 s, 1.0 GB peak (number and word errors) |
+| `klipper auto`, first run (3 clips) | 67-70 s |
+| `klipper auto`, same recording again | 2 s |
+| `klipper auto`, 149 s monologue | 47 s, 1.86 GB peak |
+| Output loudness on synthetic TTS speech | -14.2 to -14.4 LUFS |
+
+These numbers were timed by hand on synthetic recordings (not with `klipper bench`); they will be re-measured on a real
+broadcast. Details and method: [docs/benchmarks.md](docs/benchmarks.md).
+
+## Ethics and permission
+
+**Klipper does not publish anything.** It only writes files on your computer.
+Use recordings you own or have permission to edit, and keep the permission to use
+a recording separate from permission to show it in demos (the app asks for both).
+`auto` approves clips for you, so watch every clip, and check names, numbers and
+negations before sharing. The sample media in this repository is synthetic.
+
+## Roadmap
 
 | Release | Scope | Status |
 | --- | --- | --- |
 | v0.1.0 | Package, CLI, project files, media checks, `klipper cut` | Released |
-| v0.2.0 | Offline Turkish transcription, proof, approve and export (fit layout) | Released |
-| v0.3.0 | Clip suggestions in the CLI, `klipper auto`, pilot measurements | Released |
-| v0.4.0 | Desktop app + audio safeguards | Released |
+| v0.2.0 | Offline Turkish transcription, proof, approve and export | Released |
+| v0.3.0 | Clip suggestions, `klipper auto`, pilot measurements | Released |
+| v0.4.0 | Desktop app and audio safeguards | Released |
 | v0.5.0 | Desktop editing (Düzelt view, `klipper edit`) | Released |
-| v0.6.0 | Fixed 9:16 crop, protected regions, two-pass loudnorm, user templates | Released |
-| v1.0 | Stable release | Planned |
+| v0.6.0 | Fixed 9:16 crop, protected regions, lower band, two-pass loudness, user templates | Released |
+| v1.0.0 | Stable release, README showcase, benchmarks | Released |
 
-## Install from source
+## Contributing
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git.
-The first sync needs internet access to fetch dependencies and Python 3.11 if needed.
-Install FFmpeg with libass support before running `doctor`. On macOS, run
-`brew install ffmpeg-full` and add `$(brew --prefix ffmpeg-full)/bin` to `PATH`.
-On Ubuntu, install the `ffmpeg` package with apt.
-
-```sh
-git clone https://github.com/kayraozerk/klipper-tr.git
-cd klipper-tr
-uv sync --locked
-uv run --offline klipper --version
-uv run --offline klipper doctor
-```
-
-For the optional GUI dependencies, see [Contributing](CONTRIBUTING.md). Speech
-recognition is covered below.
-
-## Transcribe a project
-
-On Apple Silicon, install the ASR group and prepare the model once while online.
-
-```sh
-uv sync --group asr
-uv run --no-sync hf download mlx-community/whisper-large-v3-turbo
-```
-
-Use a project directory containing `project.json` with a selected audio stream
-and section. Relative media paths resolve from that directory. Optionally add
-a UTF-8 `names.txt` alongside it, one proper name per line, to prompt Whisper.
-Klipper combines user names with project names and removes duplicates. The
-user file is `~/Library/Application Support/Klipper/names.txt` on macOS and
-`$XDG_CONFIG_HOME/klipper/names.txt` elsewhere (default `~/.config/klipper/names.txt`).
-Set `KLIPPER_HOME` to override the directory containing the user file.
-
-```sh
-uv run --offline --no-sync klipper transcribe /path/to/project --json-progress
-```
-
-Progress lines report `completed`, `total` and `cached`. Press Ctrl-C and rerun
-to reuse finished five-minute cores under `cache/`. The model manifest records
-the local revision and file hashes. After changing names, run
-`klipper transcribe --force /path/to/project`. When recognition succeeds,
-Klipper archives the previous project and transcript under
-`history/revision-<number>/` and links the new transcript. Annotations,
-candidates and edits stay in the archive because sentence IDs may change.
-Export receipts remain in the active project as well.
-
-Run the optional synthetic MLX smoke test with
-`uv run --offline --no-sync pytest -m m2` after model setup.
-
-## Review and export an edit
-
-Use a transcribed project with a selected candidate and a fit edit. Set
-`edit.style_id` to `reels` (word emphasis) or `sade`. An empty `edit.cues`
-list generates captions from the transcript. Explicit cues use source times
-and preserve the edited text and line breaks.
-
-```sh
-uv run klipper proof /path/to/project --quick
-uv run klipper proof /path/to/project
-# Watch the full MP4 at the returned path. Replace 3 with its reported revision.
-uv run klipper approve /path/to/project --revision 3
-uv run klipper export /path/to/project
-```
-
-Only the latest full 1080×1920 proof can be approved. A new full proof clears
-approval, while a 540×960 preview leaves it intact. Export checks the proof
-and copy against the recorded SHA-256. It writes an MP4, clip-relative SRT
-and JSON receipt in the recording's folder next to `.klipper/`. Use
-`--output-dir PATH` to write the three files directly to another folder. If any name
-is taken, the entire set gets the same numeric suffix, starting at `_2`.
-
-Set `KLIPPER_INTERVIEW` to the local 147-second Turkish interview to run
-`uv run --no-sync pytest -m m2 tests/integration/test_proof.py` offline.
+Read [CONTRIBUTING.md](CONTRIBUTING.md). Run `uv sync --locked --all-groups`,
+then `uv run ruff check`, `uv run ruff format --check` and `uv run pytest`.
+Security reports: [SECURITY.md](SECURITY.md). Conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+To regenerate the demo GIF and screenshots from synthetic media, see
+[scripts/make_demo.sh](scripts/make_demo.sh) and
+[scripts/make_screenshots.py](scripts/make_screenshots.py). To verify the
+README commands in a clean clone, run [scripts/check_readme.sh](scripts/check_readme.sh).
 
 ## License
 
-[MIT](LICENSE) · [Changelog](CHANGELOG.md) · [Security](SECURITY.md)
+[MIT](LICENSE) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.md) · [Security](SECURITY.md)
+
+## Acknowledgements
+
+[OpenAI Whisper](https://github.com/openai/whisper) and
+[MLX Whisper](https://github.com/ml-explore/mlx-examples) for transcription,
+[FFmpeg](https://ffmpeg.org) for media, [Qt for Python](https://doc.qt.io/qtforpython-6/)
+for the desktop app, [Inter](https://rsms.me/inter/) for captions, and
+[uv](https://docs.astral.sh/uv/) for installation.
+
+## More
+
+Other commands (manual flow, project layout, audio tracks, transcription details) are documented in the [usage guide](docs/kullanim.md) and by `uv run klipper --help`.

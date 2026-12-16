@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="160" viewBox="0 0 640 160" role="img" aria-label="Klipper">
+  <title>Klipper</title>
+  <rect x="8" y="8" width="144" height="144" rx="32" fill="#12161f"/>
+  <rect x="48" y="28" width="64" height="104" rx="12" fill="none" stroke="#6ae3c5" stroke-width="8"/>
+  <rect x="60" y="92" width="40" height="8" rx="4" fill="#ffe45e"/>
+  <rect x="68" y="108" width="24" height="8" rx="4" fill="#ffffff"/>
+  <path d="M66 52l26 14-26 14z" fill="#6ae3c5"/>
+  <text x="176" y="102" font-family="Inter, 'Helvetica Neue', Arial, sans-serif" font-size="84" font-weight="800" fill="#6ae3c5">Klipper</text>
+</svg>
