@@ -170,18 +170,25 @@ def _find_project(
     audio_index: int | None,
 ) -> Path | None:
     for folder in folders:
-        try:
-            project = store.open_project(folder)
-        except (OSError, ValueError, RuntimeError):
+        peek = store.peek_project(folder)
+        if peek is None or not _matches(peek, fingerprint, section, audio_index):
             continue
-        expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
-        if (
-            project.source_sha256 == fingerprint
-            and project.source.section == expected
-            and project.source.audio_index == audio_index
-        ):
+        # Only a matching project may need recovery. Surface its open errors.
+        project = store.open_project(folder)
+        if _matches(project, fingerprint, section, audio_index):
             return folder
     return None
+
+
+def _matches(
+    project: Project, fingerprint: str, section: Range | None, audio_index: int | None
+) -> bool:
+    expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
+    return (
+        project.source_sha256 == fingerprint
+        and project.source.section == expected
+        and project.source.audio_index == audio_index
+    )
 
 
 def suggest(folder: Path) -> selection.SelectionResult | None:

@@ -5,6 +5,22 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Known limitations
+
+- Cancelling a desktop job signals the recorded members of the job's own session after checking their start time; on macOS there is no process handle API, so a PID reused in the microseconds between that check and the signal cannot be ruled out entirely.
+
+### Added
+
+- Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket). If the first instance cannot be reached, the launch retries the lock and then opens its own window.
+
+### Fixed
+
+- Only one transcription job runs per project. A concurrent `transcribe`/`auto` on the same project exits with a Turkish "already running" message or waits for the active job. A waiting `--force` reuses a successful new publication with matching inputs and runs recognition itself if the active job fails or is cancelled.
+- Linking a transcript to its project (first link and `transcribe --force`) is crash-safe: both documents are recorded in a redo file first, and a process killed between the two writes is rolled forward by the next open or write. The record is written before the `history/` archive, an existing archive with different content is never overwritten (a unique name is used), and the `history` directory is synced. Readers take a shared lock, so they never see half of a publish, and `auto` no longer starts a second project beside a busy or damaged one. A transcript left unlinked by an interrupted v1.0 run is archived under `history/`; an interrupted v1.0 `--force` is repaired from its archived pair on open.
+- Readers create the shared lock for older project directories when possible and retry an inconsistent snapshot on read-only storage. Project writes give brief reads time to finish. Recovery syncs visible archives and their parent directories before clearing the pending record. `auto` checks the source before opening a project for recovery.
+- Desktop cancel sends SIGINT and escalates to SIGKILL after 1.5 s. It verifies the live CLI child and its session before signalling the group. If the CLI has exited, it signals only previously recorded members whose process identity and session still match. Cancellation and restart are tested against a 3-second deadline.
+- Lock conflicts (`BlockingIOError`, errno 35 on macOS) are reported in plain Turkish instead of raw "Resource temporarily unavailable" text.
+
 ## [1.0.0] - 2026-12-16
 
 ### Added

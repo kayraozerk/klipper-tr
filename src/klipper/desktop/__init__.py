@@ -2,9 +2,14 @@
 
 import sys
 
+ALREADY_OPEN = "Klipper zaten açık; mevcut pencere öne getirildi."
+
 
 def main() -> int:
-    """Start a single-window application without importing Qt in CLI mode."""
+    """Start a single-window application without importing Qt in CLI mode.
+
+    A second launch does not open another window; it raises the first one.
+    """
     try:
         from PySide6.QtWidgets import QApplication
     except ImportError:
@@ -12,10 +17,18 @@ def main() -> int:
 
         print(MISSING_GUI, file=sys.stderr)
         return 1
+    from .instance import bring_to_front, claim, server_name
+
+    app = QApplication.instance() or QApplication([sys.argv[0]])
+    name = server_name()
+    instance = claim(name, app)
+    if instance is None:
+        print(ALREADY_OPEN, file=sys.stderr)
+        return 0
     from .window import Window
 
-    app = QApplication([sys.argv[0]])
     app.setStyle("Fusion")
     window = Window()
+    instance.activated.connect(lambda: bring_to_front(window))
     window.show()
     return app.exec()

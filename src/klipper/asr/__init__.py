@@ -4,6 +4,7 @@ import os
 import sys
 import wave
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -34,6 +35,18 @@ class Progress:
 
 class Cancelled(Exception):
     """The caller requested a stop between cores."""
+
+
+class TranscriptionBusyError(RuntimeError):
+    """Another process is already transcribing this project."""
+
+
+_ASR_LOCK = ".asr.lock"
+_ASR_PUBLISHED = ".asr-published"
+BUSY = (
+    "Bu projede döküm zaten çalışıyor. O iş bitince aynı komutu tekrar "
+    "çalıştırın; tamamlanan bölümler yeniden kullanılır."
+)
 
 
 def _extract(
@@ -217,6 +230,17 @@ def _absolute(tokens: list[Token], window: Range) -> list[Token]:
     return words
 
 
+def _published_receipt(project: Project) -> bytes:
+    return f"{project.project_id}:{project.revision}:{project.cache_key}\n".encode()
+
+
+def _read_receipt(folder: Path) -> bytes:
+    try:
+        return (folder / _ASR_PUBLISHED).read_bytes()
+    except FileNotFoundError:
+        return b""
+
+
 def transcribe(
     folder: Path,
     adapter: Adapter | None = None,
@@ -226,9 +250,59 @@ def transcribe(
     allow_language_mismatch: bool = False,
     progress: Callable[[Progress], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
+    wait: float = 0.0,
+) -> Transcript:
+    """Run at most one recognition job per project, then link its transcript.
+
+    The ASR lock is taken before the project is read. A concurrent call fails
+    with ``TranscriptionBusyError`` or, with ``wait``, waits and then rereads
+    the transcript. A waiting force can reuse a successful new publication
+    with the same recognition inputs.
+    """
+    offline()
+    folder = Path(folder)
+    if not (folder / "project.json").is_file():
+        # Do not create a lock file (or folder) for a project that is not there.
+        raise FileNotFoundError(2, "Proje bulunamadı", str(folder / "project.json"))
+    lock = folder / _ASR_LOCK
+    before = _read_receipt(folder) if force and wait > 0 else None
+    with ExitStack() as stack:
+        waited = False
+        try:
+            stack.enter_context(store.file_lock(lock))
+        except store.LockBusyError:
+            if wait <= 0:
+                raise TranscriptionBusyError(BUSY) from None
+            try:
+                stack.enter_context(store.file_lock(lock, timeout=wait))
+            except store.LockBusyError:
+                raise TranscriptionBusyError(BUSY) from None
+            waited = True
+        return _transcribe(
+            folder,
+            adapter,
+            language=language,
+            force=force,
+            before=before if waited else None,
+            allow_language_mismatch=allow_language_mismatch,
+            progress=progress,
+            cancelled=cancelled,
+        )
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _transcribe(
+    folder: Path,
+    adapter: Adapter | None,
+    *,
+    language: str,
+    force: bool,
+    before: bytes | None,
+    allow_language_mismatch: bool,
+    progress: Callable[[Progress], None] | None,
+    cancelled: Callable[[], bool] | None,
 ) -> Transcript:
     """Resume saved windows and link the immutable transcript when complete."""
-    offline()
     project = store.open_project(folder)
     track = project.source.audio_index
     if track is None:
@@ -241,6 +315,10 @@ def transcribe(
     key = cache_key(project, adapter, language, prompt)
     parts = list(windows(project.source.section))
     existing = store.load_transcript(folder)
+    if before is not None and existing is not None and existing.cache_key == key:
+        receipt = _read_receipt(folder)
+        if receipt != before and receipt == _published_receipt(project):
+            force = False
     if existing is not None and not force and existing.cache_key != key:
         raise store.ImmutableTranscriptError(
             "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
@@ -258,7 +336,9 @@ def transcribe(
     cache = folder / "cache" / key
     cache.mkdir(parents=True, exist_ok=True)
     store.atomic_write_json(cache / "manifest.json", asdict(adapter.model))
-    refresh = force and existing is not None and existing.cache_key == key
+    refresh = force and (
+        before is not None or (existing is not None and existing.cache_key == key)
+    )
     chunks = []
     for index, (core, window) in enumerate(parts, 1):
         if cancelled and cancelled():
@@ -298,11 +378,7 @@ def transcribe(
         words=words,
         sentences=sentences(words),
     )
-    if existing is not None:
-        store.replace_transcript(folder, project, transcript)
-        return transcript
-    if store.open_project(folder) != project:
-        raise store.ProjectConflictError("Project changed during transcription. Retry.")
-    store.save_transcript(folder, transcript)
-    store.save_project(folder, project.model_copy(update={"cache_key": key}))
+    published = store.publish_transcript(folder, project, transcript)
+    # A revision recovered from an interrupted publish has no success receipt.
+    store.atomic_write_bytes(folder / _ASR_PUBLISHED, _published_receipt(published))
     return transcript

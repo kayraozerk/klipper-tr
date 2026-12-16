@@ -3,9 +3,40 @@
 import json
 import os
 import signal
+import subprocess
 import sys
 
-from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
+
+# Cancel: SIGINT to the group, SIGKILL to what is left after the grace period.
+GRACE_MS = 1500
+
+
+def _in_session(pid: int, session: int) -> bool:
+    try:
+        return os.getsid(pid) == session
+    except (ProcessLookupError, PermissionError):
+        return False
+
+
+def _group_members(group: int) -> dict[int, str]:
+    """Capture other members of the group and their process start times."""
+    try:
+        listing = subprocess.run(
+            ["ps", "-axo", "pid=,pgid=,lstart="],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=0.2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    members = {}
+    for line in listing.stdout.splitlines():
+        fields = line.split(maxsplit=2)
+        if len(fields) == 3 and fields[1] == str(group) and fields[0] != str(group):
+            members[int(fields[0])] = fields[2]
+    return members
 
 
 class Job(QObject):
@@ -17,33 +48,46 @@ class Job(QObject):
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
-        self.process = QProcess(self)
-        self.process.setUnixProcessParameters(QProcess.UnixProcessFlag.CreateNewSession)
-        self.process.readyReadStandardOutput.connect(self._stdout)
-        self.process.readyReadStandardError.connect(self._stderr)
-        self.process.errorOccurred.connect(self._error)
-        self.process.finished.connect(self._finish)
-        self.process.started.connect(self._started)
-        self.timer = QTimer(self, singleShot=True)
-        self.timer.timeout.connect(self._kill)
+        self.process: subprocess.Popen[bytes] | None = None
+        self.output_timer = QTimer(self, interval=20)
+        self.output_timer.timeout.connect(self._poll)
+        self.cancel_timer = QTimer(self, singleShot=True)
+        self.cancel_timer.timeout.connect(self._sweep)
+        self.members: dict[int, str] = {}
         self.args: list[str] = []
         self.running = False
         self.cancelled = False
         self.error = ""
 
     def start(self, args: list[str]) -> None:
-        """Invoke the installed interpreter directly without a shell."""
+        """Invoke the installed interpreter directly in its own session."""
         if self.running:
             return
+        self.flush()
         self.args = args.copy()
         self.running = True
         self.cancelled = False
         self.error = ""
         self.buffers = [b"", b""]
-        env = QProcessEnvironment.systemEnvironment()
-        env.insert("PYTHONUNBUFFERED", "1")
-        self.process.setProcessEnvironment(env)
-        self.process.start(sys.executable, ["-m", "klipper", *args])
+        try:
+            self.process = subprocess.Popen(
+                [sys.executable, "-m", "klipper", *args],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                start_new_session=True,
+            )
+        except OSError as error:
+            self.process = None
+            self.error = str(error)
+            self.line.emit(self.error)
+            self._finish(1)
+            return
+        for pipe in (self.process.stdout, self.process.stderr):
+            assert pipe is not None
+            os.set_blocking(pipe.fileno(), False)
+        self.output_timer.start()
 
     def restart(self) -> None:
         if self.args:
@@ -51,37 +95,75 @@ class Job(QObject):
 
     def cancel(self) -> None:
         """Give Python and its FFmpeg children a chance to clean up."""
-        if self.running:
-            self.cancelled = True
-            self._started()
+        if not self.running or self.cancelled:
+            return
+        self.cancelled = True
+        process = self.process
+        if process is None:
+            return
+        # Record the session's members even when the CLI leader has already
+        # exited: its FFmpeg or Python children may still be running and must
+        # get the same grace period and forced stop.
+        self.members = {
+            pid: started
+            for pid, started in _group_members(process.pid).items()
+            if _in_session(pid, process.pid)
+        }
+        if not self.members and not self._live_leader(process):
+            return
+        self._signal(process, signal.SIGINT)
+        self.cancel_timer.start(GRACE_MS)
 
-    def _started(self) -> None:
-        if self.cancelled and self.process.processId():
-            self._signal(signal.SIGINT)
-            self.timer.start(2000)
+    @staticmethod
+    def _live_leader(process: subprocess.Popen[bytes]) -> bool:
+        # This thread alone polls the child. If it exits just after poll(),
+        # its unreaped PID cannot be reassigned before the group signal.
+        return process.poll() is None and _in_session(process.pid, process.pid)
 
-    def _signal(self, sig: signal.Signals) -> None:
-        pid = self.process.processId()
-        if pid:
+    def _signal(self, process: subprocess.Popen[bytes], sig: signal.Signals) -> None:
+        if self._live_leader(process):
             try:
-                os.killpg(pid, sig)
-            except ProcessLookupError:
+                os.killpg(process.pid, sig)
+            except (ProcessLookupError, PermissionError):
                 pass
+        elif self.members:
+            for pid, started in _group_members(process.pid).items():
+                if self.members.get(pid) == started and _in_session(pid, process.pid):
+                    try:
+                        os.kill(pid, sig)
+                    except (ProcessLookupError, PermissionError):
+                        pass
 
-    def _kill(self) -> None:
-        self._signal(signal.SIGKILL)
+    def flush(self) -> None:
+        """Run a pending post-cancel sweep now, e.g. before the app quits."""
+        if self.cancel_timer.isActive():
+            self.cancel_timer.stop()
+            self._sweep()
 
-    def _error(self, error: QProcess.ProcessError) -> None:
-        if error == QProcess.ProcessError.FailedToStart:
-            self.error = self.process.errorString()
-            self.line.emit(self.error)
-            self._finish(1)
+    def _sweep(self) -> None:
+        if self.process is not None:
+            self._signal(self.process, signal.SIGKILL)
+        self.members.clear()
 
-    def _stdout(self) -> None:
-        self._read(0, bytes(self.process.readAllStandardOutput()))
-
-    def _stderr(self) -> None:
-        self._read(1, bytes(self.process.readAllStandardError()))
+    def _poll(self) -> None:
+        process = self.process
+        assert process is not None
+        code = process.poll()
+        for channel, pipe in enumerate((process.stdout, process.stderr)):
+            assert pipe is not None
+            # Bound the final drain even when a descendant keeps writing.
+            for _ in range(16 if code is not None else 1):
+                try:
+                    chunk = os.read(pipe.fileno(), 65536)
+                except BlockingIOError:
+                    break
+                if not chunk:
+                    break
+                self._read(channel, chunk)
+            if code is not None:
+                pipe.close()
+        if code is not None:
+            self._finish(code if code >= 0 else 1)
 
     def _read(self, channel: int, chunk: bytes) -> None:
         lines = (self.buffers[channel] + chunk).split(b"\n")
@@ -103,17 +185,9 @@ class Job(QObject):
                         continue
             self.line.emit(text)
 
-    def _finish(
-        self, code: int, status: QProcess.ExitStatus = QProcess.ExitStatus.NormalExit
-    ) -> None:
-        self.timer.stop()
-        self._stdout()
-        self._stderr()
+    def _finish(self, code: int) -> None:
+        self.output_timer.stop()
         for channel in (0, 1):
             self._read(channel, b"\n")
         self.running = False
-        self.finished.emit(
-            130
-            if self.cancelled
-            else (code or int(status == QProcess.ExitStatus.CrashExit))
-        )
+        self.finished.emit(130 if self.cancelled else code)
