@@ -14,8 +14,8 @@ from time import perf_counter
 from klipper import application, asr, store
 from klipper.application import session
 from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper
-from klipper.domain import Candidate, Permission, Project, Range
-from klipper.media import MediaError
+from klipper.domain import Candidate, Permission, Project, Range, Transcript
+from klipper.media import MediaError, MediaInfo, probe
 
 COMMANDS = {"init", "suggest", "review", "measure", "auto", "bench"}
 _ERRORS = (OSError, ValueError, RuntimeError, MediaError, ImportError)
@@ -79,6 +79,15 @@ def _permissions(parser: argparse.ArgumentParser, *, use: bool) -> None:
         action=argparse.BooleanOptionalAction,
         default=False,
         help="Allow the clip in demos (default: no)",
+    )
+
+
+def language_option(parser: argparse.ArgumentParser) -> None:
+    """Add the same language override to transcription commands."""
+    parser.add_argument(
+        "--allow-language-mismatch",
+        action="store_true",
+        help="Skip the Turkish audio check before transcription",
     )
 
 
@@ -166,12 +175,19 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         help="Maximum number of clips to export (default: 3)",
     )
     _permissions(auto, use=True)
-
     bench = subcommands.add_parser(
         "bench", help="Measure offline transcription and selection"
     )
     bench.add_argument("source", type=Path, help="Local recording to measure")
+    for parser in (init, auto, bench):
+        parser.add_argument(
+            "--audio-track",
+            type=_count,
+            metavar="N",
+            help="Zero-based audio track number (default priority: Turkish, original, default, first)",
+        )
     for parser in (auto, bench):
+        language_option(parser)
         parser.add_argument(
             "--model",
             default=DEFAULT_MODEL,
@@ -239,28 +255,64 @@ def _permission(args: argparse.Namespace) -> Permission:
     return Permission(use=args.use_permission, demo=args.demo_permission)
 
 
-def _transcribe(folder: Path, model: str) -> None:
+def _audio(source: Path, number: int | None) -> tuple[MediaInfo, int | None]:
+    """Resolve an audio ordinal without changing the container order."""
+    info = probe(source.expanduser())
+    index = info.audio_index
+    if number is not None and info.audio_tracks:
+        if number >= len(info.audio_tracks):
+            raise ValueError(f"Geçersiz ses izi: {number}. {info.audio_summary(None)}")
+        index = info.audio_tracks[number].index
+    if len(info.audio_tracks) > 1:
+        print(info.audio_summary(index), file=sys.stderr, flush=True)
+    return info, index
+
+
+def _transcribe(
+    folder: Path, model: str, *, allow_language_mismatch: bool = False
+) -> Transcript:
     def report(event: asr.Progress) -> None:
         suffix = " (önbellekten)" if event.cached else ""
         print(f"Döküm bölümü {event.completed}/{event.total}{suffix}", flush=True)
 
     print(f"Döküm hazırlanıyor ({model})", flush=True)
-    asr.transcribe(folder, MLXWhisper(model), progress=report)
+    return asr.transcribe(
+        folder,
+        MLXWhisper(model),
+        progress=report,
+        allow_language_mismatch=allow_language_mismatch,
+    )
 
 
 def _auto(args: argparse.Namespace) -> int:
     print("Proje hazırlanıyor…", flush=True)
-    folder = session.initialize(
-        args.source, _permission(args), output_dir=args.out, fresh=args.fresh
+    info, index = _audio(args.source, args.audio_track)
+    folder, resumed = session.initialize(
+        args.source,
+        _permission(args),
+        output_dir=args.out,
+        fresh=args.fresh,
+        info=info,
+        audio_index=index,
     )
     output = folder.parent
-    print(f"Proje: {folder}", flush=True)
+    label = "Proje (devam ediliyor)" if resumed else "Proje"
+    print(f"{label}: {folder}", flush=True)
     try:
-        _transcribe(folder, args.model)
+        transcript = _transcribe(
+            folder, args.model, allow_language_mismatch=args.allow_language_mismatch
+        )
     except store.ImmutableTranscriptError as exc:
         raise ValueError(
             "Bu kayıt için başka ayarlarla döküm var. Yeni proje için --fresh kullanın."
         ) from exc
+    count = sum(sentence.unreliable for sentence in transcript.sentences)
+    total = len(transcript.sentences)
+    if 10 * count > 3 * total:
+        raise ValueError(
+            f"Güvenilmez döküm ({count}/{total} cümle). Klip oluşturulmadı. "
+            "Ses izinin Türkçe olduğunu kontrol edin ve doğru izi --audio-track N ile seçin."
+        )
     print("Adaylar değerlendiriliyor…", flush=True)
     result = session.suggest(folder)
     if result is None:
@@ -319,12 +371,17 @@ def _exported(folder: Path, project: Project, index: int) -> Path | None:
 def _bench(args: argparse.Namespace) -> int:
     with TemporaryDirectory(prefix="klipper-bench-") as temporary:
         start = perf_counter()
-        folder = session.initialize(
+        info, index = _audio(args.source, args.audio_track)
+        folder, _ = session.initialize(
             args.source,
             Permission(use=True, demo=False),
             output_dir=Path(temporary),
+            info=info,
+            audio_index=index,
         )
-        _transcribe(folder, args.model)
+        _transcribe(
+            folder, args.model, allow_language_mismatch=args.allow_language_mismatch
+        )
         result = session.suggest(folder)
         elapsed = perf_counter() - start
         divisor = 1024**2 if sys.platform == "darwin" else 1024
@@ -374,15 +431,17 @@ def run(args: argparse.Namespace) -> int:
 
 def _run(args: argparse.Namespace) -> int:
     if args.command == "init":
-        print(
-            session.initialize(
-                args.source,
-                _permission(args),
-                section=args.section,
-                output_dir=args.out,
-                fresh=args.fresh,
-            )
+        info, index = _audio(args.source, args.audio_track)
+        folder, _ = session.initialize(
+            args.source,
+            _permission(args),
+            section=args.section,
+            output_dir=args.out,
+            fresh=args.fresh,
+            info=info,
+            audio_index=index,
         )
+        print(folder)
         return 0
     if args.command == "auto":
         return _auto(args)

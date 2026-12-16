@@ -26,15 +26,18 @@ uv run hf download mlx-community/whisper-large-v3-turbo   # bir kez, ~1,5 GB, in
 uv run klipper auto ~/Desktop/video.mp4
 ```
 
+Klipper Türkçe ses izini tercih eder ve konuşma dilini kontrol eder. İzi elle seçmek için `auto` veya `init` komutuna `--audio-track N` ekleyin. İlk iz 0’dır.
+
 Her kaydın klipleri ve ek dosyaları, deponun içindeki `çıktılar/<video adı>/`
 klasörüne `c1.mp4`, `c1.srt`, `c1.json` gibi adlarla yazılır. Klasör adında
 Türkçe harfler ve boşluklar korunur, uzantı ve dosya adında kullanılamayan
 karakterler çıkarılır. Proje dosyaları, döküm, önbellek ve provalar bu
 klasörün içindeki gizli `.klipper/` dizininde tutulur.
-Aynı kayıt yeniden verildiğinde mevcut proje sürdürülür. `--fresh` ile
+Aynı kayıt ve ses iziyle mevcut proje sürdürülür. Farklı bir iz ayrı klasörde tutulur. `--fresh` ile
 `<video adı> (2)/` gibi yeni bir klasör açılır. Çıktı kökünü `--out` veya
 `KLIPPER_OUTPUT_DIR` ile değiştirebilirsiniz. Depo bulunamazsa varsayılan
 `~/Movies/Klipper` olur.
+
 Adım adım anlatım için [docs/kullanim.md](docs/kullanim.md) dosyasına bakın.
 
 ## Neden Klipper?

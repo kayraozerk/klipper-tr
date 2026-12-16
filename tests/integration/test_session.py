@@ -8,6 +8,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
@@ -79,6 +80,13 @@ def mock_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Token]:
 
         def __init__(self, model_id: str = DEFAULT_MODEL) -> None:
             self.model = Model(model_id, "local", {"weights": "a" * 64})
+
+        def detect_language(self, wav: Path) -> tuple[str, float]:
+            with wave.open(str(wav)) as audio:
+                assert audio.getnframes() / audio.getframerate() == pytest.approx(
+                    30, abs=0.05
+                )
+            return "tr", 0.97
 
         def recognize(
             self, wav: Path, *, language: str, initial_prompt: str
@@ -380,6 +388,8 @@ def test_auto_resumes_and_skips_exported_clips(
     assert not (tmp_path / "unused").exists()
     assert run_cli(*args) == 0
     second = capsys.readouterr().out
+    assert "(devam ediliyor)" not in first
+    assert "(devam ediliyor)" in second
     assert "önbellekten" in second
     assert "zaten dışa aktarılmış" in second
     assert {p.name for p in out.iterdir() if p.is_dir()} == {destination.name}
@@ -391,6 +401,7 @@ def test_auto_resumes_and_skips_exported_clips(
         f"c{number}.mp4" in first and f"c{number}.mp4" in second for number in (1, 2, 3)
     )
     assert run_cli(*args, "--fresh") == 0
+    assert "(devam ediliyor)" not in capsys.readouterr().out
     fresh = out / "İçerik Çığ Şöleni (2)"
     assert {path.name for path in fresh.iterdir()} == files | {".klipper"}
     assert store.open_project(fresh / ".klipper").project_id != project.project_id
@@ -463,3 +474,143 @@ def test_suggest_without_transcript_fails_and_silent_init_is_rejected(
     assert run_cli("init", str(recording), "--out", str(tmp_path / "out")) == 0
     folder = capsys.readouterr().out.strip()
     assert run_cli("suggest", folder) == 1
+
+
+def test_track_selection_language_override_and_resume(
+    ffmpeg: Path,
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    run_cli: Callable[..., int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Exercise both CLI entry points with two distinct synthetic tracks."""
+    source = tmp_path / "dubbed.mkv"
+    subprocess.run(
+        [
+            str(ffmpeg),
+            "-v",
+            "error",
+            "-i",
+            str(recording),
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=880:sample_rate=16000:duration=68",
+            "-map",
+            "0:v",
+            "-map",
+            "0:a",
+            "-map",
+            "1:a",
+            "-c",
+            "copy",
+            "-metadata:s:a:0",
+            "language=eng",
+            "-metadata:s:a:0",
+            "title=Dub",
+            "-disposition:a:0",
+            "default",
+            "-metadata:s:a:1",
+            "language=tur",
+            "-metadata:s:a:1",
+            "title=Original",
+            "-disposition:a:1",
+            "0",
+            str(source),
+        ],
+        check=True,
+    )
+
+    # The lower tone represents English. Inspect the actual extracted PCM.
+    def detect(self: object, wav: Path) -> tuple[str, float]:
+        from array import array
+
+        with wave.open(str(wav)) as audio:
+            samples = array("h", audio.readframes(16_000))
+        crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:], strict=False))
+        return ("en", 0.93) if crossings < 650 else ("tr", 0.95)
+
+    monkeypatch.setattr(asr.MLXWhisper, "detect_language", detect)
+    mock_model.clear()
+    out = tmp_path / "out"
+    monkeypatch.setenv("KLIPPER_OUTPUT_DIR", str(out))
+    assert run_cli("init", str(source), "--audio-track", "2") == 1
+    assert "Geçersiz ses izi" in capsys.readouterr().err
+    assert run_cli("init", str(source), "--audio-track", "0") == 0
+    captured = capsys.readouterr()
+    assert (
+        "0 (eng, Dub) [seçildi]" in captured.err and "1 (tur, Original)" in captured.err
+    )
+    project = captured.out.strip()
+    assert store.open_project(Path(project)).source.audio_index == 1
+    assert run_cli("transcribe", project) == 1
+    assert (
+        "Bu ses izi Türkçe görünmüyor (algılanan: en, %93)" in capsys.readouterr().err
+    )
+    assert store.load_transcript(Path(project)) is None
+    assert run_cli("transcribe", project, "--allow-language-mismatch") == 0
+
+    args = ("auto", str(source), "--out", str(out))
+    assert run_cli(*args, "--audio-track", "0") == 1
+    error = capsys.readouterr().err
+    assert "Doğru izi seçin: --audio-track N. Ses izleri:" in error
+    folder = out / source.stem / ".klipper"
+    assert Path(project) == folder
+    assert store.load_transcript(folder) is not None
+    assert not list(out.glob("*/*.mp4"))
+    assert run_cli(*args, "--audio-track", "0", "--allow-language-mismatch") == 0
+    assert store.load_transcript(folder) is not None
+    assert run_cli(*args, "--audio-track", "0") == 1
+    capsys.readouterr()
+    assert run_cli(*args) == 0
+    created = capsys.readouterr()
+    assert "1 (tur, Original) [seçildi]" in created.err
+    assert "(devam ediliyor)" not in created.out
+    other = out / "dubbed (2)" / ".klipper"
+    assert store.open_project(other).source.audio_index == 2
+    assert run_cli(*args, "--audio-track", "1") == 0
+    assert f"Proje (devam ediliyor): {other}" in capsys.readouterr().out
+    assert not (out / "dubbed (3)").exists()
+    assert (
+        store.load_transcript(other).cache_key
+        != store.load_transcript(folder).cache_key
+    )
+
+
+@pytest.mark.parametrize("bad", [3, 4])
+def test_auto_reliability_threshold(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    bad: int,
+) -> None:
+    # At 40%, leave a clean 30-second candidate that auto must still refuse.
+    duration = 5000 if bad == 4 else 1000
+    mock_model[:] = [
+        Token(
+            text="İzlediğiniz için teşekkürler." if i < bad else f"Yanıt {i}.",
+            range=Range(start_ms=i * duration, end_ms=(i + 1) * duration),
+        )
+        for i in range(10)
+    ]
+    result = run_cli(
+        "auto", str(recording), "--out", str(tmp_path), "--allow-language-mismatch"
+    )
+    captured = capsys.readouterr()
+    if bad == 4:
+        assert result == 1
+        assert (
+            "Güvenilmez döküm (4/10 cümle)" in captured.err
+            and "--audio-track" in captured.err
+        )
+        assert "Adaylar değerlendiriliyor" not in captured.out
+        doc = store.load_transcript(tmp_path / recording.stem / ".klipper")
+        assert doc and selection.select_candidates(doc).candidates
+    else:
+        assert result == 0
+        assert "güvenilmez döküm: 3 cümle" in captured.out
+    assert not list(tmp_path.glob("*/*.mp4"))

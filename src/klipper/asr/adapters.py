@@ -56,6 +56,8 @@ class Adapter(Protocol):
     engine_version: str
     adapter_version: str
 
+    def detect_language(self, wav: Path) -> tuple[str, float]: ...
+
     def recognize(
         self, wav: Path, *, language: str, initial_prompt: str
     ) -> list[Token]: ...
@@ -97,7 +99,7 @@ def _snapshot(model_id: str) -> tuple[Path, Model]:
 class MLXWhisper:
     """Use only a verified local snapshot path, never a Hub repository ID."""
 
-    adapter_version = "mlx-whisper/1"
+    adapter_version = "mlx-whisper/2"
 
     def __init__(self, model_id: str = DEFAULT_MODEL) -> None:
         offline()
@@ -109,17 +111,46 @@ class MLXWhisper:
                 "Install MLX Whisper on Apple Silicon with `uv sync --group asr`."
             ) from exc
 
+    def _local_path(self) -> str:
+        """Never pass a missing path to a loader that can fall back to the Hub."""
+        if not self.path.is_dir():
+            raise ValueError(f"Restore the local snapshot at {self.path}")
+        return str(self.path)
+
+    def detect_language(self, wav: Path) -> tuple[str, float]:
+        """Use the same local model and mel input as MLX Whisper's auto-detection."""
+        import mlx.core as mx
+        from mlx_whisper.audio import (
+            N_FRAMES,
+            N_SAMPLES,
+            log_mel_spectrogram,
+            pad_or_trim,
+        )
+        from mlx_whisper.transcribe import ModelHolder
+
+        model = ModelHolder.get_model(self._local_path(), mx.float16)
+        if not model.is_multilingual:
+            return "en", 1.0
+        mel = log_mel_spectrogram(str(wav), n_mels=model.dims.n_mels, padding=N_SAMPLES)
+        segment = pad_or_trim(mel, N_FRAMES, axis=-2).astype(mx.float16)
+        _, probabilities = model.detect_language(segment)
+        return max(probabilities.items(), key=lambda item: item[1])
+
     def recognize(
         self, wav: Path, *, language: str, initial_prompt: str
     ) -> list[Token]:
         """Decode a single local window with word timestamps."""
         import mlx_whisper
 
-        if not self.path.is_dir():
-            raise ValueError(f"Restore the local snapshot at {self.path}")
         result = mlx_whisper.transcribe(
             str(wav),
-            path_or_hf_repo=str(self.path),
+            path_or_hf_repo=self._local_path(),
+            task="transcribe",
+            condition_on_previous_text=False,
+            compression_ratio_threshold=2.4,
+            logprob_threshold=-1.0,
+            no_speech_threshold=0.6,
+            hallucination_silence_threshold=2.0,
             language=language,
             initial_prompt=initial_prompt or None,
             word_timestamps=True,

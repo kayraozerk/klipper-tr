@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from klipper.domain import Range, Sentence, Word
 
 from .adapters import Token
+from .reliability import flag_unreliable
 
 CORE = 300_000
 CONTEXT = 5_000
@@ -106,4 +107,5 @@ def sentences(words: list[Word]) -> list[Sentence]:
                 )
             )
             group = []
+    flag_unreliable(output)
     return output

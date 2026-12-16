@@ -27,6 +27,41 @@ class SilentAudioError(MissingAudioError):
 
 
 @dataclass(frozen=True, slots=True)
+class AudioTrack:
+    """Audio metadata with the absolute stream index used by FFmpeg."""
+
+    index: int
+    language: str | None
+    title: str | None
+    channels: int | None
+    default: bool
+    original: bool
+
+    @classmethod
+    def from_stream(cls, stream: dict[str, Any]) -> "AudioTrack":
+        """Read optional container tags and disposition bits."""
+        tags = {key.lower(): value for key, value in stream.get("tags", {}).items()}
+        disposition = stream.get("disposition", {})
+        return cls(
+            index=stream["index"],
+            language=tags.get("language"),
+            title=tags.get("title") or tags.get("handler_name"),
+            channels=stream.get("channels"),
+            default=bool(disposition.get("default")),
+            original=bool(disposition.get("original")),
+        )
+
+    @property
+    def priority(self) -> tuple[bool, bool, bool]:
+        """Prefer Turkish, then original and default dispositions."""
+        return (
+            (self.language or "").lower() in {"tur", "tr"},
+            self.original,
+            self.default,
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class MediaInfo:
     """Container duration, coded size, signed display rotation, and stream indices."""
 
@@ -35,14 +70,28 @@ class MediaInfo:
     height: int
     rotation: int
     video_stream_indices: tuple[int, ...]
-    audio_stream_indices: tuple[int, ...]
+    audio_tracks: tuple[AudioTrack, ...]
     fps: float
     variable_frame_rate: bool
 
     @property
+    def audio_stream_indices(self) -> tuple[int, ...]:
+        """Keep the container order for per-type FFmpeg mappings."""
+        return tuple(track.index for track in self.audio_tracks)
+
+    @property
     def audio_index(self) -> int | None:
-        """Return the first audio stream index, if present."""
-        return next(iter(self.audio_stream_indices), None)
+        """Return the preferred stream index, keeping the first tie."""
+        track = max(self.audio_tracks, key=lambda item: item.priority, default=None)
+        return track.index if track else None
+
+    def audio_summary(self, selected: int | None) -> str:
+        """List zero-based track numbers and mark the selected stream."""
+        entries = []
+        for number, track in enumerate(self.audio_tracks):
+            label = f"{number} ({track.language or 'dil bilinmiyor'}, {track.title or 'başlıksız'})"
+            entries.append(label + (" [seçildi]" if track.index == selected else ""))
+        return "Ses izleri: " + ", ".join(entries)
 
 
 def _probe_json(executable: Path, path: Path, arguments: list[str]) -> dict[str, Any]:
@@ -91,7 +140,9 @@ def _rotation(stream: dict[str, Any]) -> int:
         return 0
 
 
-def check_audio(path: str | Path, info: MediaInfo | None = None) -> None:
+def check_audio(
+    path: str | Path, info: MediaInfo | None = None, *, audio_index: int | None = None
+) -> None:
     """Check for a non-silent stream, optionally reusing metadata from probe."""
     path = Path(path).absolute()
     if info is None:
@@ -101,7 +152,8 @@ def check_audio(path: str | Path, info: MediaInfo | None = None) -> None:
             f"'{path}' has no audio stream. Choose a video with an audio track."
         )
     executable = find_tool("ffmpeg")
-    for index in info.audio_stream_indices:
+    indices = info.audio_stream_indices if audio_index is None else (audio_index,)
+    for index in indices:
         result = run_tool(
             executable,
             [
@@ -133,7 +185,7 @@ def check_audio(path: str | Path, info: MediaInfo | None = None) -> None:
         if any(float(peak) > float("-inf") for peak in peaks):
             return
     raise SilentAudioError(
-        f"'{path}' contains only silent audio. Choose a video with audible audio."
+        f"'{path}' contains only silent audio on the checked tracks. Choose a video with audible audio."
     )
 
 
@@ -158,8 +210,10 @@ def probe(path: str | Path) -> MediaInfo:
     ]
     if not videos:
         raise InvalidMediaError(f"'{path}' has no video stream. Choose a video file.")
-    audio_indices = tuple(
-        stream["index"] for stream in streams if stream.get("codec_type") == "audio"
+    audio_tracks = tuple(
+        AudioTrack.from_stream(stream)
+        for stream in streams
+        if stream.get("codec_type") == "audio"
     )
     video = videos[0]
     nominal_rate = _positive_fraction(video.get("r_frame_rate"))
@@ -185,7 +239,7 @@ def probe(path: str | Path) -> MediaInfo:
         height=height,
         rotation=_rotation(video),
         video_stream_indices=tuple(stream["index"] for stream in videos),
-        audio_stream_indices=audio_indices,
+        audio_tracks=audio_tracks,
         fps=float(rate),
         variable_frame_rate=rate_mismatch,
     )

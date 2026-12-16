@@ -227,6 +227,11 @@ def range_with_question(
         raise ValueError(
             "Candidate eliminated: including the question exceeds the 30–60 second duration limits."
         )
+    if any(
+        s.unreliable and s.range.start_ms < end and s.range.end_ms > start
+        for s in sentences
+    ):
+        raise ValueError("Soru dahil edildiğinde aralık güvenilmez döküm içeriyor.")
     return Range(start_ms=start, end_ms=end)
 
 
@@ -261,6 +266,10 @@ def select_candidates(
         - sentences[exchange.answer_start].range.start_ms
         > _MAX_DURATION_MS
     }
+    # Check time overlap too: adjacent sentences can have overlapping timestamps.
+    unreliable = [s.range for s in sentences if s.unreliable]
+    blocked = iter(unreliable)
+    obstacle = next(blocked, None)
     windows: list[_Window] = []
     partial_answer = False
     previous_end = 0
@@ -270,6 +279,8 @@ def select_candidates(
         if exchanges.get(first) in long_answers:
             clean_start = not starts_with_connector(lines[first].text)
         previous_end = max(previous_end, sentence.range.end_ms)
+        while obstacle is not None and obstacle.end_ms <= start_ms:
+            obstacle = next(blocked, None)
         end_ms = start_ms
         included: set[_Exchange] = set()
         for last in range(first, len(sentences)):
@@ -284,6 +295,8 @@ def select_candidates(
             if not complete[last]:
                 break
             end_ms = max(end_ms, sentences[last].range.end_ms)
+            if obstacle is not None and obstacle.start_ms < end_ms:
+                break
             duration = end_ms - start_ms
             if duration > _MAX_DURATION_MS:
                 break
@@ -316,6 +329,8 @@ def select_candidates(
 
     if not windows:
         reasons = []
+        if unreliable:
+            reasons.append(f"güvenilmez döküm: {len(unreliable)} cümle.")
         if partial_answer:
             reasons.append("Soruya verilen cevap eksik veya pencereye tam sığmıyor.")
         if not all(complete):

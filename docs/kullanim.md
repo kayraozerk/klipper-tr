@@ -46,7 +46,7 @@ Tablodaki her satır `OK` olmalıdır. Bir satır `OK` değilse "Solution" sütu
 uv run klipper auto ~/Desktop/video.mp4
 ```
 
-Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anları önerir ve her biri için altyazılı klip üretir. Aynı bilgisayarda, internet olmadan çalışır. Kısa bir röportaj birkaç on saniye sürer; uzun kayıtlar daha uzun sürer. İkinci kez çalıştırırsanız önbellek sayesinde birkaç saniyede biter.
+Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anları önerir ve her biri için altyazılı klip üretir. Aynı bilgisayarda, internet olmadan çalışır. Kısa bir röportaj birkaç on saniye sürer; uzun kayıtlar daha uzun sürer. Aynı kayıt ve ses izi için yeniden çalıştırdığınızda Klipper dili tekrar kontrol eder ve uyumlu dökümü önbellekten okur.
 
 **Çıktılar nereye gider?** Varsayılan çıktı kökü deponun içindeki `çıktılar/` klasörüdür. Örneğin `Şehir Röportajı.mp4` için `çıktılar/Şehir Röportajı/` açılır. Türkçe harfler ve boşluklar korunur. Uzantı ile dosya adında kullanılamayan karakterler çıkarılır. `project.json`, döküm, önbellek ve provalar video klasörünün içindeki gizli `.klipper/` dizininde tutulur. Çıktı kökünü `--out` veya `KLIPPER_OUTPUT_DIR` ile ayarlayabilirsiniz. Depo bulunamazsa varsayılan `~/Movies/Klipper` olur.
 
@@ -59,6 +59,14 @@ Her klip için üç dosya oluşur. İlk klibin dosyaları `c1.mp4`, `c1.srt` ve 
 Aynı kaydı tekrar verdiğinizde mevcut proje ve tamamlanmış klipler kullanılır. `--fresh` önceki çalışmayı korur ve `Şehir Röportajı (2)/` gibi yeni bir klasör açar. Elle tekrar dışa aktarmada aynı ad doluysa dosya adlarına `_2`, `_3` gibi ekler gelir.
 
 0.3.0'dan kalan bir projeyi sürdürmek için önceki çıktı kökünü seçin, örneğin `--out ~/Movies/Klipper`. Klipper, o kökün `projeler/` dizinindeki çalışma dosyalarını yeni video klasörüne kopyalar ve klipleri yeni adlarıyla dışa aktarır.
+
+### Ses izi ve dil
+
+Birden fazla ses izi varsa `auto` ve `init` izlerin dilini, başlığını ve seçilen izi gösterir. Klipper önce Türkçe etiketli (`tur` veya `tr`) izi, ardından özgün (`original`), varsayılan (`default`) ve son olarak ilk izi tercih eder. Ses izleri **0’dan** başlar. Örneğin ikinci izi seçmek için `uv run klipper auto video.mp4 --audio-track 1` kullanın. Elle çalışırken izi `klipper init video.mp4 --audio-track 1` ile seçin.
+
+Klipper baştaki sessizliği atlayıp en fazla 30 saniyeyi dinler. Başka bir dili en az %50 olasılıkla algılarsa durur. Önce seçilen izi dinleyin. Dosyada yalnız dublaj varsa Türkçe ses içeren bir kayıt kullanın. Dil yanlış algılandıysa `auto` veya `transcribe` komutuna `--allow-language-mismatch` ekleyerek yalnızca dil kontrolünü atlayabilirsiniz.
+
+Tekrar döngüleri, bilinen kalıplar ve İngilizce görünen cümleler adaylardan çıkarılır. Cümlelerin %30’undan fazlası güvenilmezse `auto` klip yazmadan durur.
 
 ## 6. Özet tabloyu okuma
 
@@ -139,7 +147,7 @@ uv run klipper measure çıktılar/video/.klipper --used yes --edits 2 --active-
 - **"Ses izi yok" / "ses tamamen sessiz".** Seçtiğiniz videoda duyulan bir konuşma yok. Sesli bir video seçin.
 - **"Uygun aday bulunamadı."** Klipper, kuralları sağlayan bir bölüm bulamadı; ekranda nedenleri listelenir. Daha uzun, konuşma ağırlıklı bir kayıt deneyin.
 - **Yarıda kesildi (Ctrl-C, uyku, elektrik).** Aynı komutu tekrar çalıştırın; biten bölümler ve klipler yeniden yapılmaz, kaldığı yerden sürer.
-- **"Bu kayıt için başka ayarlarla döküm var."** Aynı kayıt başka bir modelle yazıya dökülmüş. Yeni proje için `--fresh` kullanın.
+- **"Bu kayıt için başka ayarlarla döküm var."** Model veya döküm ayarları değişmiş olabilir. Önceki projeyi koruyarak yeni döküm almak için `auto` komutuna `--fresh` ekleyin.
 - **İzin veya disk dolu hataları.** Çıktı klasörünüze yazma izniniz ve yeterli boş alanınız olduğundan emin olun.
 
 ## 10. Gizlilik

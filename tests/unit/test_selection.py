@@ -3,7 +3,7 @@ from uuid import UUID
 import pytest
 
 from klipper.domain import Annotation, Range, Sentence, Transcript
-from klipper.selection import select_candidates
+from klipper.selection import range_with_question, select_candidates
 from klipper.selection._text import context_flags
 
 
@@ -368,3 +368,32 @@ def test_name_with_title_stays_one_name():
         m for k, m in context_flags("Dün Murat Bey geldi.") if k == "kisi_kurum_adi"
     ]
     assert names == ["Murat Bey"]
+
+
+def test_unreliable_intervals_are_excluded_and_counted() -> None:
+    transcript = make_transcript(
+        (0, 15_000, "İlk bölüm.", True),
+        (15_000, 20_000, "Yolun.", True),
+        (19_000, 50_000, "İkinci bölüm.", True),
+    )
+    transcript.sentences[1].flags.extend(
+        ["unreliable:repetition", "unreliable:english"]
+    )
+    result = select_candidates(transcript)
+    assert result.candidates == []
+    assert "güvenilmez döküm: 1 cümle." in result.elimination_reasons
+    transcript.sentences[2].range.start_ms = 20_000
+    (candidate,) = select_candidates(transcript).candidates
+    assert candidate.sentence_ids == ["s2"]
+
+
+def test_question_extension_cannot_restore_an_unreliable_sentence() -> None:
+    transcript = make_transcript(
+        (0, 5_000, "What is the answer?", True),
+        (5_000, 35_000, "Sonuç bu sabah açıklandı.", True),
+    )
+    transcript.sentences[0].flags.append("unreliable:english")
+    (answer,) = select_candidates(transcript).candidates
+    assert answer.sentence_ids == ["s1"]
+    with pytest.raises(ValueError, match="güvenilmez döküm"):
+        range_with_question(answer, transcript, [])

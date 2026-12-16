@@ -26,14 +26,17 @@ uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs
 uv run klipper auto ~/Desktop/video.mp4
 ```
 
+Klipper prefers Turkish audio and checks the spoken language. Use `--audio-track N` with `auto` or `init` to select a track, counting from zero.
+
 Klipper puts each recording's clips and sidecars in `çıktılar/<video name>/`
 in the checkout, using `c1.mp4`, `c1.srt`, `c1.json` and so on. The folder
 keeps the source filename's Turkish letters and spaces and drops the extension
 and unsafe characters. Project files, transcripts, caches and proofs live
 under `.klipper/` inside the video's folder.
-Rerunning the same recording resumes its project. Use `--fresh` to start a
+The same recording and audio track resume the existing project. A different track gets its own folder. Use `--fresh` to start a
 new one in `<video name> (2)/`. The root can be set with `--out` or
 `KLIPPER_OUTPUT_DIR`. Without a checkout, it defaults to `~/Movies/Klipper`.
+
 A step-by-step guide in Turkish is in [docs/kullanim.md](docs/kullanim.md).
 
 ## Why Klipper?
