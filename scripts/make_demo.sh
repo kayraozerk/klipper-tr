@@ -3,16 +3,16 @@
 # macOS text-to-speech narration, one `klipper auto` run, and a hero GIF.
 # No real recording is involved. Requires macOS, ffmpeg, uv and the ASR model.
 #
-# Usage: scripts/make_demo.sh [WORK_DIR]
+# Usage: scripts/make_demo.sh [PARENT_DIR]  (a new klipper-demo.* folder is created inside)
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
-work="${1:-$(mktemp -d)}"
-mkdir -p "$work"
-work="$(cd "$work" && pwd)"
+parent="${1:-${TMPDIR:-/tmp}}"
+mkdir -p "$parent"
+parent="$(cd "$parent" && pwd)"
+# Always work in a fresh directory, so nothing the user already has is touched.
+work="$(mktemp -d "$parent/klipper-demo.XXXXXX")"
 voice="Cem (Enhanced)"
-# Start from an empty output root so only this run's clip is picked up.
-rm -rf "$work/çıktılar"
 
 cat > "$work/metin.txt" <<'TXT'
 Merhaba, bugün evde ücretsiz video kliplemek için üç basit adımı anlatacağım.

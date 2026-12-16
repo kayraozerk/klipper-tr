@@ -63,6 +63,10 @@ done_steps+=("auto --help")
 if [ -n "${CHECK_README_VIDEO:-}" ]; then
   echo "== klipper auto on ${CHECK_README_VIDEO} =="
   run klipper auto "$CHECK_README_VIDEO" --out "$tmp/out" --max 1
+  if ! find "$tmp/out" -name 'c1.mp4' -size +0 | grep -q .; then
+    echo "FAIL: klipper auto produced no clip" >&2
+    exit 1
+  fi
   done_steps+=("klipper auto end to end")
 else
   skipped+=("klipper auto end to end (CHECK_README_VIDEO=...)")
