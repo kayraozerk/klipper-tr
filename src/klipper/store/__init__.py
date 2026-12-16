@@ -180,19 +180,110 @@ def _linked_transcript(folder: Path, project: Project) -> Transcript | None:
     return transcript
 
 
-def _read_pair(folder: Path) -> tuple[Project, Transcript | None]:
-    """Read a linked pair, finishing an interrupted publish first."""
-    _recover(folder)
+@contextmanager
+def _reader_lock(folder: Path, timeout: float = RECOVERY_WAIT_S) -> Iterator[None]:
+    """Share the writer lock so a reader never sees half of a publish.
+
+    Every writer creates the lock file before its first write, so a folder
+    without one (an archive, a fixture, a missing project) has no writer to
+    race with and is read as is, without creating files.
+    """
     try:
+        fd = os.open(folder / _WRITER_LOCK, os.O_RDONLY)
+    except OSError:
+        yield
+        return
+    try:
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as error:
+                if time.monotonic() >= deadline:
+                    raise ProjectLockedError(
+                        f"Proje klasörü kilitli, başka bir Klipper işi yazıyor: {folder}. "
+                        "O iş bitince aynı komutu tekrar çalıştırın."
+                    ) from error
+                time.sleep(0.02)
+        yield
+    finally:
+        os.close(fd)
+
+
+def _read_linked(folder: Path) -> tuple[Project, Transcript | None] | None:
+    """Read the pair under a shared lock; None when a crashed publish is pending."""
+    with _reader_lock(folder):
+        if (folder / _PENDING).exists():
+            return None
         project = _read_document(folder / _PROJECT, Project)
         return project, _linked_transcript(folder, project)
-    except TranscriptLinkError:
-        # A publish may have started between the check and the two reads.
-        if not (folder / _PENDING).exists():
-            raise
-    _recover(folder)
-    project = _read_document(folder / _PROJECT, Project)
-    return project, _linked_transcript(folder, project)
+
+
+def _read_pair(folder: Path) -> tuple[Project, Transcript | None]:
+    """Read a consistent linked pair, repairing an interrupted publish first."""
+    for _ in range(3):
+        _recover(folder)
+        try:
+            pair = _read_linked(folder)
+        except TranscriptLinkError:
+            if not _repair_v1(folder):
+                raise
+            continue
+        if pair is not None:
+            return pair
+    raise ProjectLockedError(
+        f"Proje kaydı tamamlanamadı: {folder}. Aynı komutu tekrar çalıştırın."
+    )
+
+
+def _repair_v1(folder: Path) -> bool:
+    """Undo a v1.0 ``--force`` that died between its two writes.
+
+    v1.0 archived the old pair, wrote the new transcript, then the project.
+    When the project still equals an archived project, the archived transcript
+    is restored and the unlinked new one is kept under ``history/``.
+    """
+    history = folder / "history"
+    if not history.is_dir():
+        return False
+    with _writer_lock(folder, RECOVERY_WAIT_S):
+        if (folder / _PENDING).exists():
+            return True  # a crashed v1.1 publish; _recover handles it
+        data = (folder / _PROJECT).read_bytes()
+        project = _read_document(folder / _PROJECT, Project)
+        try:
+            _linked_transcript(folder, project)
+            return True  # repaired meanwhile
+        except TranscriptLinkError:
+            pass
+        for archive in sorted(history.glob("revision-*")):
+            try:
+                if (archive / _PROJECT).read_bytes() != data:
+                    continue
+                old = (archive / _TRANSCRIPT).read_bytes()
+                transcript = Transcript.model_validate_json(old)
+                project.validate_transcript(transcript)
+            except (OSError, ValueError):
+                continue
+            current = folder / _TRANSCRIPT
+            if current.exists():
+                _archive(
+                    history,
+                    f"orphan-{time.time_ns()}",
+                    {_TRANSCRIPT: current.read_bytes()},
+                )
+            atomic_write_bytes(current, old)
+            return True
+    return False
+
+
+def peek_project(folder: Path) -> Project | None:
+    """Read project.json alone, without locks or link checks; None if unreadable."""
+    try:
+        return _read_document(folder / _PROJECT, Project)
+    except (OSError, ValueError):
+        return None
 
 
 def open_project(folder: Path) -> Project:
@@ -246,6 +337,8 @@ def _recover_locked(folder: Path) -> None:
         and current.revision == base["revision"]
         and current.cache_key == base["cache_key"]
     ):
+        # Old files are still in place unless the archive already holds them.
+        _archive_current(folder, record)
         _write_atomic(folder / _TRANSCRIPT, transcript)
         _write_atomic(folder / _PROJECT, project)
     else:
@@ -345,9 +438,9 @@ def publish_transcript(
 ) -> Project:
     """Link a transcript to the project as one crash-recoverable unit.
 
-    Handles the first link and a ``--force`` replacement. Both documents are
-    first recorded in a redo file; a process killed between the two writes is
-    rolled forward by the next ``open_project`` or writer.
+    Handles the first link and a ``--force`` replacement. The redo record is
+    written before anything else (archive included); a process killed at any
+    later point is rolled forward by the next reader or writer.
     """
     transcript = Transcript.model_validate(transcript)
     with _writer_lock(folder):
@@ -358,6 +451,8 @@ def publish_transcript(
             raise ProjectConflictError("Project changed during transcription. Retry.")
         path = folder / _TRANSCRIPT
         old = path.read_bytes() if path.exists() else None
+        archive: str | None = None
+        orphan: str | None = None
         if current.cache_key is None:
             updated = current.model_copy(
                 update={
@@ -365,16 +460,10 @@ def publish_transcript(
                     "revision": current.revision + 1,
                 }
             )
-            if old is not None:
-                # An unlinked file is a leftover of an interrupted v1.0 link.
-                orphan = _read_optional(path, Transcript)
-                if orphan != transcript:
-                    _archive(
-                        folder / "history",
-                        f"orphan-{time.time_ns()}",
-                        {_TRANSCRIPT: old},
-                    )
-                old = None
+            # An unlinked file is a leftover of an interrupted v1.0 link.
+            if old is not None and _read_optional(path, Transcript) != transcript:
+                orphan = f"orphan-{time.time_ns()}"
+            old = None
         else:
             updated = current.model_copy(
                 update={
@@ -386,11 +475,10 @@ def publish_transcript(
                     "ui_state": None,
                 }
             )
-            assert old is not None  # guaranteed by _linked_transcript above
-            _archive(
+            archive = _archive_name(
                 folder / "history",
                 f"revision-{current.revision}",
-                {_PROJECT: (folder / _PROJECT).read_bytes(), _TRANSCRIPT: old},
+                {_PROJECT: (folder / _PROJECT).read_bytes(), _TRANSCRIPT: old or b""},
             )
         try:
             updated.validate_transcript(transcript)
@@ -398,11 +486,14 @@ def publish_transcript(
             raise TranscriptLinkError(str(error)) from error
         record = dict(
             base=dict(revision=current.revision, cache_key=current.cache_key),
+            archive=archive,
+            orphan=orphan,
             project=updated.model_dump_json(),
             transcript=transcript.model_dump_json(),
         )
         atomic_write_json(folder / _PENDING, record)
         try:
+            _archive_current(folder, record)
             _write_atomic(path, transcript)
             _write_atomic(folder / _PROJECT, updated)
         except Exception:
@@ -419,8 +510,44 @@ def publish_transcript(
         return updated
 
 
-def _archive(archive: Path, name: str, files: dict[str, bytes]) -> None:
-    target_dir = archive / name
+def _archive_name(history: Path, name: str, files: dict[str, bytes]) -> str:
+    """Reuse an identical archive, never overwrite a different one."""
+    candidate = name
+    while (history / candidate).exists():
+        if all(
+            (history / candidate / filename).exists()
+            and (history / candidate / filename).read_bytes() == data
+            for filename, data in files.items()
+        ):
+            return candidate
+        if not any((history / candidate / filename).exists() for filename in files):
+            return candidate  # an empty directory from an earlier crash
+        candidate = f"{name}-{time.time_ns()}"
+    return candidate
+
+
+def _archive_current(folder: Path, record: dict[str, object]) -> None:
+    """Copy the still-unpublished old files into the record's archive."""
+    history = folder / "history"
+    path = folder / _TRANSCRIPT
+    if record.get("orphan") and path.exists():
+        pending = Transcript.model_validate_json(str(record["transcript"]))
+        if _read_optional(path, Transcript) != pending:
+            _archive(history, str(record["orphan"]), {_TRANSCRIPT: path.read_bytes()})
+    if record.get("archive"):
+        target = history / str(record["archive"])
+        files = {
+            name: (folder / name).read_bytes()
+            for name in (_PROJECT, _TRANSCRIPT)
+            if not (target / name).exists()
+        }
+        if files:
+            _archive(history, str(record["archive"]), files)
+
+
+def _archive(history: Path, name: str, files: dict[str, bytes]) -> None:
+    target_dir = history / name
+    created = not history.exists()
     target_dir.mkdir(parents=True, exist_ok=True)
     for filename, data in files.items():
         target = target_dir / filename
@@ -429,6 +556,10 @@ def _archive(archive: Path, name: str, files: dict[str, bytes]) -> None:
                 raise ProjectConflictError(f"Conflicting project archive: {target_dir}")
         else:
             atomic_write_bytes(target, data)
+    # Make the new directory entries durable before the archived files matter.
+    _sync_directory(history)
+    if created:
+        _sync_directory(history.parent)
 
 
 def replace_transcript(folder: Path, expected: Project, transcript: Transcript) -> None:

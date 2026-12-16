@@ -4,6 +4,7 @@ import os
 import sys
 import wave
 from collections.abc import Callable
+from contextlib import ExitStack
 from dataclasses import asdict, dataclass
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -241,27 +242,40 @@ def transcribe(
 ) -> Transcript:
     """Run at most one recognition job per project, then link its transcript.
 
-    A concurrent call waits up to ``wait`` seconds and then rereads the
-    transcript, so it reuses the winner's result instead of recognizing again.
+    The ASR lock is taken before the project is read. A concurrent call fails
+    with ``TranscriptionBusyError`` or, with ``wait``, waits and then rereads
+    the transcript: a ``force`` that waited is satisfied by the transcript the
+    other job just linked with the same recognition inputs.
     """
     offline()
     folder = Path(folder)
-    store.open_project(folder)  # fail on a missing project before creating a lock
-    try:
-        with store.file_lock(folder / _ASR_LOCK, timeout=wait):
-            return _transcribe(
-                folder,
-                adapter,
-                language=language,
-                force=force,
-                allow_language_mismatch=allow_language_mismatch,
-                progress=progress,
-                cancelled=cancelled,
-            )
-    except store.LockBusyError as error:
-        if error.filename != str(folder / _ASR_LOCK):
-            raise
-        raise TranscriptionBusyError(BUSY) from None
+    if not (folder / "project.json").is_file():
+        # Do not create a lock file (or folder) for a project that is not there.
+        raise FileNotFoundError(2, "Proje bulunamadı", str(folder / "project.json"))
+    lock = folder / _ASR_LOCK
+    with ExitStack() as stack:
+        waited = False
+        try:
+            stack.enter_context(store.file_lock(lock))
+        except store.LockBusyError:
+            if wait <= 0:
+                raise TranscriptionBusyError(BUSY) from None
+            try:
+                stack.enter_context(store.file_lock(lock, timeout=wait))
+            except store.LockBusyError:
+                raise TranscriptionBusyError(BUSY) from None
+            waited = True
+        return _transcribe(
+            folder,
+            adapter,
+            language=language,
+            force=force,
+            waited=waited,
+            allow_language_mismatch=allow_language_mismatch,
+            progress=progress,
+            cancelled=cancelled,
+        )
+    raise AssertionError("unreachable")  # pragma: no cover
 
 
 def _transcribe(
@@ -270,6 +284,7 @@ def _transcribe(
     *,
     language: str,
     force: bool,
+    waited: bool,
     allow_language_mismatch: bool,
     progress: Callable[[Progress], None] | None,
     cancelled: Callable[[], bool] | None,
@@ -287,6 +302,8 @@ def _transcribe(
     key = cache_key(project, adapter, language, prompt)
     parts = list(windows(project.source.section))
     existing = store.load_transcript(folder)
+    if waited and existing is not None and existing.cache_key == key:
+        force = False  # the job we waited for already produced this transcript
     if existing is not None and not force and existing.cache_key != key:
         raise store.ImmutableTranscriptError(
             "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."

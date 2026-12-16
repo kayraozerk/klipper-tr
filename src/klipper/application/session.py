@@ -172,16 +172,28 @@ def _find_project(
     for folder in folders:
         try:
             project = store.open_project(folder)
-        except (OSError, ValueError, RuntimeError):
+        except (OSError, ValueError, RuntimeError) as error:
+            # A busy or damaged project for this same video must surface,
+            # not silently start a second project beside it.
+            if (peek := store.peek_project(folder)) is not None and _matches(
+                peek, fingerprint, section, audio_index
+            ):
+                raise error
             continue
-        expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
-        if (
-            project.source_sha256 == fingerprint
-            and project.source.section == expected
-            and project.source.audio_index == audio_index
-        ):
+        if _matches(project, fingerprint, section, audio_index):
             return folder
     return None
+
+
+def _matches(
+    project: Project, fingerprint: str, section: Range | None, audio_index: int | None
+) -> bool:
+    expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
+    return (
+        project.source_sha256 == fingerprint
+        and project.source.section == expected
+        and project.source.audio_index == audio_index
+    )
 
 
 def suggest(folder: Path) -> selection.SelectionResult | None:

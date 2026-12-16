@@ -7,7 +7,7 @@ import sys
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
-# SIGINT first, SIGKILL for the whole group well inside a 3 s budget.
+# Cancel: SIGINT to the group, SIGKILL to what is left after the grace period.
 GRACE_MS = 1500
 
 
@@ -28,10 +28,12 @@ class Job(QObject):
         self.process.finished.connect(self._finish)
         self.process.started.connect(self._started)
         self.timer = QTimer(self, singleShot=True)
-        self.timer.timeout.connect(self._kill)
-        # The child leads a new session, so its pid is the group id; it is kept
-        # after the child exits so orphaned FFmpeg/Python grandchildren can be reaped.
+        self.timer.timeout.connect(self._sweep)
+        # The child leads a new session, so its pid is the group id. After a
+        # cancel the id is kept (``sweep_group``) until the grace period ends so
+        # FFmpeg/Python grandchildren that outlive the CLI can still be stopped.
         self.group = 0
+        self.sweep_group = 0
         self.args: list[str] = []
         self.running = False
         self.cancelled = False
@@ -41,6 +43,7 @@ class Job(QObject):
         """Invoke the installed interpreter directly without a shell."""
         if self.running:
             return
+        self.flush()  # finish the previous cancel before a new group exists
         self.args = args.copy()
         self.running = True
         self.cancelled = False
@@ -64,19 +67,44 @@ class Job(QObject):
 
     def _started(self) -> None:
         self.group = self.group or self.process.processId()
-        if self.cancelled and self.group:
-            self._signal(signal.SIGINT)
+        if self.cancelled and self.group and not self.sweep_group:
+            self.sweep_group = self.group
+            self._signal(self.group, signal.SIGINT)
             self.timer.start(GRACE_MS)
 
-    def _signal(self, sig: signal.Signals) -> None:
-        if self.group:
-            try:
-                os.killpg(self.group, sig)
-            except (ProcessLookupError, PermissionError):
-                pass
+    def _signal(self, group: int, sig: signal.Signals) -> None:
+        try:
+            os.killpg(group, sig)
+        except (ProcessLookupError, PermissionError):
+            pass
 
-    def _kill(self) -> None:
-        self._signal(signal.SIGKILL)
+    def flush(self) -> None:
+        """Run a pending post-cancel sweep now, e.g. before the app quits."""
+        if self.sweep_group:
+            self.timer.stop()
+            self._sweep()
+
+    def _sweep(self) -> None:
+        """SIGKILL what is left of the cancelled job's group, and nothing else.
+
+        While QProcess still owns the leader, the group id is certainly ours.
+        After the leader was reaped its pid can be reused; a live process with
+        that pid means the id now belongs to someone else, so it is left alone.
+        Otherwise only our orphaned descendants can still carry the id.
+        """
+        group, self.sweep_group = self.sweep_group, 0
+        if not group:
+            return
+        if self.process.processId() != group:
+            try:
+                os.kill(group, 0)
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                return
+            else:
+                return
+        self._signal(group, signal.SIGKILL)
 
     def _error(self, error: QProcess.ProcessError) -> None:
         if error == QProcess.ProcessError.FailedToStart:
@@ -113,10 +141,10 @@ class Job(QObject):
     def _finish(
         self, code: int, status: QProcess.ExitStatus = QProcess.ExitStatus.NormalExit
     ) -> None:
-        self.timer.stop()
-        # Grandchildren that ignored SIGINT, or outlived a crashed CLI, still hold
-        # the group id; nothing of a finished job may keep running.
-        self._kill()
+        if not self.sweep_group:
+            self.timer.stop()
+        # A cancelled job's sweep still runs when its grace period ends; a job
+        # that finished normally is never signalled.
         self.group = 0
         self._stdout()
         self._stderr()

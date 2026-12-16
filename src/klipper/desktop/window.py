@@ -499,4 +499,6 @@ class Window(QMainWindow):
             self.job.cancel()
             self.doctor.cancel()
         else:
+            self.job.flush()
+            self.doctor.flush()
             event.accept()

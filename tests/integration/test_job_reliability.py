@@ -1,6 +1,7 @@
 """Concurrent transcription, crash-safe transcript linking and lock messages."""
 
 import errno
+import fcntl
 import json
 import subprocess
 import sys
@@ -65,7 +66,27 @@ def folder(tmp_path: Path) -> Path:
     return project
 
 
-def test_concurrent_transcription_runs_one_recognition(folder: Path) -> None:
+@pytest.fixture
+def contended(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """Set once some caller has found the ASR lock taken (it is now waiting)."""
+    event = threading.Event()
+    flock = fcntl.flock
+
+    def spy(file: object, operation: int) -> None:
+        try:
+            flock(file, operation)
+        except BlockingIOError:
+            if str(getattr(file, "name", "")).endswith(".asr.lock"):
+                event.set()
+            raise
+
+    monkeypatch.setattr(fcntl, "flock", spy)
+    return event
+
+
+def test_concurrent_transcription_runs_one_recognition(
+    folder: Path, contended: threading.Event
+) -> None:
     first = Adapter()
     first.release.clear()
     results: list[object] = []
@@ -78,25 +99,32 @@ def test_concurrent_transcription_runs_one_recognition(folder: Path) -> None:
     second = Adapter()
     with pytest.raises(asr.TranscriptionBusyError, match="zaten çalışıyor"):
         asr.transcribe(folder, second)
-    # A waiting caller with another model must not race the running job.
+    contended.clear()
+    # Waiting callers must not race the running job: another model fails,
+    # an overlapping --force with the same inputs reuses the result.
     other = Adapter(model="other")
+    forced = Adapter()
     failures: list[BaseException] = []
 
-    def wait_other() -> None:
+    def run(adapter: Adapter, **options: object) -> None:
         try:
-            asr.transcribe(folder, other, wait=10)
+            asr.transcribe(folder, adapter, wait=10, **options)  # type: ignore[arg-type]
         except BaseException as error:  # noqa: BLE001 - collected for the assert
             failures.append(error)
 
-    waiter = threading.Thread(target=wait_other)
-    waiter.start()
+    waiters = []
+    for adapter, options in ((other, {}), (forced, {"force": True})):
+        contended.clear()
+        waiters.append(threading.Thread(target=run, args=(adapter,), kwargs=options))
+        waiters[-1].start()
+        assert contended.wait(5)  # the waiter reached the held lock
     first.release.set()
     worker.join(10)
-    waiter.join(10)
+    for waiter in waiters:
+        waiter.join(10)
 
-    assert first.calls == 1 and second.calls == 0 and other.calls == 0
+    assert (first.calls, second.calls, other.calls, forced.calls) == (1, 0, 0, 0)
     assert [type(error) for error in failures] == [store.ImmutableTranscriptError]
-    # A same-model caller that waited reuses the winner's transcript.
     again = Adapter()
     assert asr.transcribe(folder, again, wait=1) == results[0]
     assert again.calls == 0
@@ -128,15 +156,20 @@ _CRASH = textwrap.dedent(
 
     asr._check_language = lambda *args: None
     asr._extract = lambda *args: None
-    store._write_atomic = crash
+    if sys.argv[4] == "archive":
+        store._archive = lambda *args: os._exit(9)  # before any old file is copied
+    else:
+        store._write_atomic = crash
     asr.transcribe(Path(sys.argv[1]), Adapter(), force=sys.argv[3] == "force")
     """
 )
 
 
-def _crash_between_writes(folder: Path, text: str, mode: str) -> None:
+def _crash_between_writes(
+    folder: Path, text: str, mode: str, where: str = "project"
+) -> None:
     result = subprocess.run(
-        [sys.executable, "-c", _CRASH, str(folder), text, mode],
+        [sys.executable, "-c", _CRASH, str(folder), text, mode, where],
         capture_output=True,
         text=True,
         timeout=60,
@@ -145,16 +178,20 @@ def _crash_between_writes(folder: Path, text: str, mode: str) -> None:
     assert (folder / ".publish-pending.json").exists()
 
 
-@pytest.mark.parametrize("mode", ["first", "force"])
+@pytest.mark.parametrize(
+    ("mode", "where"),
+    [("first", "project"), ("force", "project"), ("force", "archive")],
+)
 def test_crash_between_transcript_and_project_is_rolled_forward(
-    folder: Path, mode: str
+    folder: Path, mode: str, where: str
 ) -> None:
     before = store.open_project(folder)
     if mode == "force":
         asr.transcribe(folder, Adapter("Eski."))
         before = store.open_project(folder)
+        old = (folder / "transcript.json").read_bytes()
 
-    _crash_between_writes(folder, "Yeni.", mode)
+    _crash_between_writes(folder, "Yeni.", mode, where)
 
     project = store.open_project(folder)
     transcript = store.load_transcript(folder)
@@ -165,6 +202,7 @@ def test_crash_between_transcript_and_project_is_rolled_forward(
     if mode == "force":
         archive = folder / "history" / f"revision-{before.revision}"
         assert store.open_project(archive) == before
+        assert (archive / "transcript.json").read_bytes() == old
     # The pair stays usable: a later cached run needs no recognition.
     again = Adapter("Yeni.")
     assert asr.transcribe(folder, again) == transcript and again.calls == 0
@@ -261,16 +299,95 @@ def test_missing_project_creates_no_lock(tmp_path: Path) -> None:
 
 def test_pending_reader_waits_for_live_publisher(folder: Path) -> None:
     (folder / ".publish-pending.json").write_text("{}")
-    released = threading.Event()
+    held, released = threading.Event(), threading.Event()
 
     def hold() -> None:
         with store.file_lock(folder / ".klipper.lock"):
+            held.set()
             released.wait(5)
 
     holder = threading.Thread(target=hold)
     holder.start()
+    assert held.wait(5)
     threading.Timer(0.3, released.set).start()
     project = store.open_project(folder)  # waits, then sets the junk record aside
     holder.join(5)
     assert project.cache_key is None
     assert not (folder / ".publish-pending.json").exists()
+
+
+def test_reader_never_sees_half_of_a_publish(folder: Path) -> None:
+    """A writer holding the lock may leave the pair inconsistent for a moment."""
+    asr.transcribe(folder, Adapter("Eski."))
+    project = store.open_project(folder)
+    new = store.load_transcript(folder)
+    assert new is not None
+    new = new.model_copy(update={"cache_key": "yeni"})
+    linked = project.model_copy(
+        update={"cache_key": "yeni", "revision": project.revision + 1}
+    )
+    half, done = threading.Event(), threading.Event()
+
+    def publish() -> None:
+        with store.file_lock(folder / ".klipper.lock"):
+            store.atomic_write_json(folder / "transcript.json", new)
+            half.set()
+            done.wait(5)
+            store.atomic_write_json(folder / "project.json", linked)
+
+    writer = threading.Thread(target=publish)
+    writer.start()
+    assert half.wait(5)
+    threading.Timer(0.2, done.set).start()
+    assert store.open_project(folder) == linked  # waited for the whole pair
+    writer.join(5)
+
+
+def test_auto_does_not_open_a_second_project_beside_a_broken_one(
+    folder: Path,
+) -> None:
+    from klipper.application import session
+
+    project = store.open_project(folder)
+    broken = project.model_copy(update={"cache_key": "kayıp"})
+    (folder / "project.json").write_text(broken.model_dump_json())
+    with pytest.raises(store.TranscriptLinkError):
+        session._find_project(
+            [folder], project.source_sha256, None, project.source.audio_index
+        )
+    assert (
+        session._find_project([folder], "f" * 64, None, project.source.audio_index)
+        is None
+    )
+
+
+def test_force_keeps_a_conflicting_archive(folder: Path) -> None:
+    asr.transcribe(folder, Adapter("Eski."))
+    before = store.open_project(folder)
+    occupied = folder / "history" / f"revision-{before.revision}"
+    occupied.mkdir(parents=True)
+    (occupied / "project.json").write_text('{"başka": true}')
+
+    asr.transcribe(folder, Adapter("Yeni."), force=True)
+
+    assert (occupied / "project.json").read_text() == '{"başka": true}'
+    (archive,) = (folder / "history").glob(f"revision-{before.revision}-*")
+    assert store.open_project(archive) == before
+    assert store.load_transcript(folder).words[0].text == "Yeni."  # type: ignore[union-attr]
+
+
+def test_interrupted_v1_force_is_repaired_from_archive(folder: Path) -> None:
+    old = asr.transcribe(folder, Adapter("Eski."))
+    project = store.open_project(folder)
+    # v1.0 archived the pair, wrote the new transcript and died before the project.
+    archive = folder / "history" / f"revision-{project.revision}"
+    archive.mkdir(parents=True)
+    for name in ("project.json", "transcript.json"):
+        (archive / name).write_bytes((folder / name).read_bytes())
+    stray = old.model_copy(update={"cache_key": "v1-yeni"})
+    store.atomic_write_json(folder / "transcript.json", stray)
+
+    assert store.open_project(folder) == project
+    assert store.load_transcript(folder) == old
+    (orphan,) = (folder / "history").glob("orphan-*/transcript.json")
+    assert Transcript.model_validate_json(orphan.read_bytes()) == stray

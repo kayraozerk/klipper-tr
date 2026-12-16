@@ -7,13 +7,13 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket).
+- Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket). If the first instance cannot be reached, the launch retries the lock and then opens its own window.
 
 ### Fixed
 
-- Only one transcription job runs per project. A concurrent `transcribe`/`auto` on the same project exits with a Turkish "already running" message (or, when asked to wait, reuses the finished transcript), so two models can no longer race to link different transcripts.
-- Linking a transcript to its project (first link and `transcribe --force`) is crash-safe: both documents are recorded in a redo file first, and a process killed between the two writes is rolled forward by the next open or write. A transcript left unlinked by an interrupted v1.0 run is archived under `history/` instead of blocking the next run.
-- Desktop cancel stops the whole process group, including FFmpeg or Python grandchildren that ignore SIGINT or outlive the CLI, within 3 seconds (SIGINT, then SIGKILL after 1.5 s); the next run starts cleanly.
+- Only one transcription job runs per project. A concurrent `transcribe`/`auto` on the same project exits with a Turkish "already running" message (or, when asked to wait, reuses the finished transcript), so two models can no longer race to link different transcripts. The lock is taken before the project is read, so overlapping `--force` runs recognize once.
+- Linking a transcript to its project (first link and `transcribe --force`) is crash-safe: both documents are recorded in a redo file first, and a process killed between the two writes is rolled forward by the next open or write. The record is written before the `history/` archive, an existing archive with different content is never overwritten (a unique name is used), and the `history` directory is synced. Readers take a shared lock, so they never see half of a publish, and `auto` no longer starts a second project beside a busy or damaged one. A transcript left unlinked by an interrupted v1.0 run is archived under `history/`; an interrupted v1.0 `--force` is repaired from its archived pair on open.
+- Desktop cancel stops the whole process group, including FFmpeg or Python grandchildren that ignore SIGINT or outlive the CLI, within 3 seconds (SIGINT, then SIGKILL after 1.5 s); the next run starts cleanly. Only cancelled jobs are signalled, and a group id that a live process has reused is left alone.
 - Lock conflicts (`BlockingIOError`, errno 35 on macOS) are reported in plain Turkish instead of raw "Resource temporarily unavailable" text.
 
 ## [1.0.0] - 2026-12-16

@@ -17,13 +17,12 @@ def main() -> int:
 
         print(MISSING_GUI, file=sys.stderr)
         return 1
-    from .instance import Instance, bring_to_front, notify, server_name
+    from .instance import bring_to_front, claim, server_name
 
     app = QApplication.instance() or QApplication([sys.argv[0]])
     name = server_name()
-    instance = Instance(name, app)
-    if not instance.primary:
-        notify(name, wait=2.0)
+    instance = claim(name, app)
+    if instance is None:
         print(ALREADY_OPEN, file=sys.stderr)
         return 0
     from .window import Window
