@@ -413,6 +413,19 @@ def _reflow(
     return cues, hidden
 
 
+def move_range(folder: Path, project: Project, edit: Edit, interval: Range) -> Edit:
+    """Move an edit's range, keeping, trimming and storing corrected captions."""
+    edit = edit.model_copy(deep=True)
+    if interval != edit.range and (edit.cues or edit.hidden_cues):
+        transcript = _transcript(folder)
+        edit.cues, edit.hidden_cues = _reflow(
+            edit, interval, transcript, _fps(folder, project)
+        )
+    edit.range = interval
+    edit.approved_revision = None
+    return edit
+
+
 def _width(text: str, style: CaptionStyle) -> float:
     font = font_at(style.font.path, style.font.boyut)
     return line_width((Token(text, _ANY, False),), font, style.altyazi.kontur_px)

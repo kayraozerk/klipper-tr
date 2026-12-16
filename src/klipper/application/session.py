@@ -205,14 +205,19 @@ def suggest(folder: Path) -> selection.SelectionResult | None:
     return result
 
 
-def _with_edit(project: Project, candidate: Candidate, interval: Range) -> Project:
+def _with_edit(
+    project: Project, candidate: Candidate, interval: Range, folder: Path
+) -> Project:
     edit = project.edit
-    if (
-        edit is not None
-        and edit.candidate_id == candidate.id
-        and edit.range == interval
-    ):
-        return project.model_copy()
+    if edit is not None and edit.candidate_id == candidate.id:
+        if edit.range == interval:
+            return project.model_copy()
+        # Same clip, new range: keep corrections exactly as the edit view does.
+        from .editing import move_range
+
+        return project.model_copy(
+            update={"edit": move_range(folder, project, edit, interval)}
+        )
     return project.model_copy(
         update={
             "edit": Edit(
@@ -232,7 +237,7 @@ def select_edit(folder: Path, candidate: Candidate) -> Project:
     before = store.open_project(folder)
     if candidate not in before.candidates:
         raise ValueError("The candidate changed. Run suggest again.")
-    project = _with_edit(before, candidate, candidate.range)
+    project = _with_edit(before, candidate, candidate.range, folder)
     project.ui_state = UIState(
         candidate_id=candidate.id, position_ms=candidate.range.start_ms
     )
@@ -335,7 +340,7 @@ def review(
     elif not context.start_ms <= position_ms < context.end_ms:
         raise ValueError("Resume position must be inside the context preview.")
 
-    project = _with_edit(before, candidate, interval)
+    project = _with_edit(before, candidate, interval, folder)
     project.ui_state = UIState(
         candidate_id=candidate.id,
         position_ms=position_ms,

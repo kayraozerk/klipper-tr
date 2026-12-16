@@ -371,3 +371,44 @@ def test_review_selection_pinned_to_revision(
     assert run_cli(*args) == 1
     assert "başka yerde değişti" in capsys.readouterr().err
     assert run_cli(*args[:-1], str(revision + 1)) == 0
+
+
+def test_question_toggle_keeps_corrections(
+    project: Path, run_cli: Callable[..., int]
+) -> None:
+    """Including or dropping the question moves the range like a boundary edit."""
+    folder = str(project)
+    current = store.open_project(project)
+    answer = current.candidates[0].model_copy(
+        update={
+            "id": "answer",
+            "origin": "manuel",
+            "range": Range(start_ms=14000, end_ms=46000),
+            "sentence_ids": ["s2"],
+        }
+    )
+    current.candidates.append(answer)
+    store.save_project(project, current)
+    assert run_cli("review", folder, "answer", "--select-only") == 0
+    assert run_cli("edit", folder, "--cue", "1", "--text", "Elle") == 0
+    assert run_cli("edit", folder, "--start", "18") == 0
+    assert run_cli("edit", folder, "--cue", "1", "--text", "İkinci elle") == 0
+    stored = store.open_project(project).edit
+    assert [cue.text for cue in stored.hidden_cues] == ["Elle"]
+
+    assert (
+        run_cli("review", folder, "answer", "--select-only", "--include-question") == 0
+    )
+    wide = store.open_project(project).edit
+    assert wide.range == Range(start_ms=5000, end_ms=46000)
+    texts = [cue.text for cue in wide.cues]
+    assert "Elle" in texts and "İkinci elle" in texts
+    assert texts.index("Elle") < texts.index("İkinci elle")
+
+    assert (
+        run_cli("review", folder, "answer", "--select-only", "--no-include-question")
+        == 0
+    )
+    narrow = store.open_project(project).edit
+    assert narrow.range == answer.range
+    assert [cue.text for cue in narrow.cues][:2] == ["Elle", "İkinci elle"]
