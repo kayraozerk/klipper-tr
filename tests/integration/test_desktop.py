@@ -583,3 +583,18 @@ def test_editor_corrections_and_export(
     )
     assert "Nasıl başladınız" in clip.with_suffix(".srt").read_text()
     assert measured[0][0] == "5"
+
+    # The review screen pins its selection to the revision it shows.
+    window.show_page(review)
+    window.open_project(folder)
+    shown = review.project.revision
+    editing.apply(folder, None, editing.Changes(style="reels"))
+    review.approve.click()
+    qtbot.waitUntil(lambda: not window.job.running, timeout=60000)
+    assert "başka yerde değişti" in window.state.text()
+    assert window.job.args[0] == "review"
+    assert review.project.revision == shown + 1
+    assert store.open_project(folder).edit.approved_revision is None
+    review.approve.click()
+    wait_job(qtbot, window)
+    assert store.open_project(folder).edit.approved_revision == review.project.revision

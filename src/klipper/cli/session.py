@@ -146,6 +146,12 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
     review.add_argument(
         "--style", choices=("reels", "sade"), help="Caption preset for this edit"
     )
+    review.add_argument(
+        "--expect-revision",
+        type=int,
+        metavar="N",
+        help="Fail unless the project is still at revision N",
+    )
 
     edit = subcommands.add_parser(
         "edit",
@@ -289,7 +295,7 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
             metavar="N",
             help="Zero-based audio track number (default priority: Turkish, original, default, first)",
         )
-    for parser in (auto, suggest, edit):
+    for parser in (auto, suggest, edit, review):
         parser.add_argument(
             "--json-progress",
             action="store_true",
@@ -714,7 +720,19 @@ def _run(args: argparse.Namespace) -> int:
             position_ms=args.at,
             select_only=args.select_only,
             style=args.style,
+            expected_revision=args.expect_revision,
         )
+        if args.json_progress:
+            # No "path" key: the desktop treats paths as finished clips.
+            _report(
+                True,
+                f"Aday: {result.candidate.id} | Zaman: {_span(result.interval)}",
+                candidate=result.candidate.id,
+                revision=result.revision,
+                range=result.interval.model_dump(),
+                preview=str(result.path),
+            )
+            return 0
         print(f"Aday: {result.candidate.id} | Zaman: {_span(result.interval)}")
         print(f"Bağlam: {_span(result.context)}")
         print(

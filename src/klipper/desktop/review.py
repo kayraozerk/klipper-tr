@@ -267,6 +267,10 @@ class Review(QWidget):
             else "--no-include-question",
             "--style",
             self.style_box.currentData(),
+            # Pin the selection to the revision on screen; later steps follow it.
+            "--expect-revision",
+            str(self.project.revision),
+            "--json-progress",
         ]
 
 

@@ -303,10 +303,24 @@ def _cue(interval: Range, text: str, transcript: Transcript) -> Cue:
 
 
 def _automatic(
-    transcript: Transcript, interval: Range, edit: Edit, fps: float
+    transcript: Transcript,
+    interval: Range,
+    edit: Edit,
+    fps: float,
+    *,
+    gap: bool = False,
 ) -> list[Cue]:
+    words = transcript.words
+    if gap:
+        # Fill only words wholly inside a gap; a neighbouring cue already holds the rest.
+        words = [
+            word
+            for word in words
+            if interval.start_ms <= word.range.start_ms
+            and word.range.end_ms <= interval.end_ms
+        ]
     track = captions.build_cues(
-        transcript.words,
+        words,
         interval,
         captions.load_style(edit.style_id),
         fps=fps,
@@ -321,22 +335,47 @@ def _overlaps(first: Range, second: Range) -> bool:
     return first.start_ms < second.end_ms and second.start_ms < first.end_ms
 
 
+def _clip(cue: Cue, interval: Range) -> Range:
+    return Range(
+        start_ms=max(cue.range.start_ms, interval.start_ms),
+        end_ms=min(cue.range.end_ms, interval.end_ms),
+    )
+
+
+def _copy_of(original: Cue, edit: Edit) -> int | None:
+    """Find the untouched trimmed copy of a stored cue, if it is still on screen."""
+    if not _overlaps(original.range, edit.range):
+        return None
+    trimmed = _clip(original, edit.range)
+    for index, cue in enumerate(edit.cues):
+        if cue.range == trimmed and cue.text == original.text:
+            return index
+    return None
+
+
+def _restorable(edit: Edit) -> list[Cue]:
+    """Keep stored cues only while their trimmed copy is unchanged.
+
+    Editing, splitting or merging a trimmed cue makes the current edit the truth,
+    so its stored full version is forgotten and never restored.
+    """
+    return [
+        original
+        for original in edit.hidden_cues
+        if not _overlaps(original.range, edit.range)
+        or _copy_of(original, edit) is not None
+    ]
+
+
 def _canonical(edit: Edit) -> list[Cue]:
-    """Rebuild corrected cues at their full times, keeping text edits of trimmed ones."""
+    """Rebuild corrected cues at their full times where they are still untouched."""
     cues: list[Cue] = []
     copies: set[int] = set()
-    for original in edit.hidden_cues:
-        if not _overlaps(original.range, edit.range):
-            cues.append(original)
-            continue
-        visible = [
-            i for i, cue in enumerate(edit.cues) if _overlaps(cue.range, original.range)
-        ]
-        if len(visible) == 1:
-            copies.add(visible[0])
-            cues.append(
-                original.model_copy(update={"text": edit.cues[visible[0]].text})
-            )
+    for original in _restorable(edit):
+        index = _copy_of(original, edit)
+        if index is not None:
+            copies.add(index)
+        cues.append(original)
     cues.extend(cue for i, cue in enumerate(edit.cues) if i not in copies)
     return sorted(cues, key=lambda cue: cue.range.start_ms)
 
@@ -360,32 +399,18 @@ def _reflow(
             continue
         hidden.append(cue)
         if _overlaps(cue.range, interval):
-            trimmed = Range(
-                start_ms=max(cue.range.start_ms, interval.start_ms),
-                end_ms=min(cue.range.end_ms, interval.end_ms),
-            )
-            visible.append(cue.model_copy(update={"range": trimmed}))
+            visible.append(cue.model_copy(update={"range": _clip(cue, interval)}))
     if not visible:
         return [], hidden
     cues = []
     if interval.start_ms < visible[0].range.start_ms:
         head = Range(start_ms=interval.start_ms, end_ms=visible[0].range.start_ms)
-        cues.extend(_automatic(transcript, head, edit, fps))
+        cues.extend(_automatic(transcript, head, edit, fps, gap=True))
     cues.extend(visible)
     if visible[-1].range.end_ms < interval.end_ms:
         tail = Range(start_ms=visible[-1].range.end_ms, end_ms=interval.end_ms)
-        cues.extend(_automatic(transcript, tail, edit, fps))
+        cues.extend(_automatic(transcript, tail, edit, fps, gap=True))
     return cues, hidden
-
-
-def _forget_restructured(edit: Edit) -> list[Cue]:
-    """Drop the full version of a trimmed cue once it was split or merged."""
-    return [
-        original
-        for original in edit.hidden_cues
-        if not _overlaps(original.range, edit.range)
-        or sum(_overlaps(cue.range, original.range) for cue in edit.cues) == 1
-    ]
 
 
 def _width(text: str, style: CaptionStyle) -> float:
@@ -563,9 +588,11 @@ def apply(
         edit.cues, edit.hidden_cues = [], []
     if changes.captions:
         style = captions.load_style(edit.style_id)
-        cues = list(edit.cues) or _automatic(transcript, edit.range, edit, fps())
-        edit.cues = _captions(cues, changes, style, transcript)
-        edit.hidden_cues = _forget_restructured(edit)
+        automatic = [] if edit.cues else _automatic(transcript, edit.range, edit, fps())
+        cues = _captions(list(edit.cues or automatic), changes, style, transcript)
+        # Saving automatic captions unchanged keeps them automatic: no revision.
+        edit.cues = [] if cues == automatic else cues
+        edit.hidden_cues = _restorable(edit)
     project.edit = edit
     state_before = project.ui_state
     same = state_before is not None and state_before.candidate_id == candidate.id

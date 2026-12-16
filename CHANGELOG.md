@@ -10,7 +10,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Desktop **Düzelt** view with Time, Captions and Framing tabs, a revision and "Onay gerekli" badge, optional quick proof after each correction, full proof on approve, and an export dialog (⌘E) with template, folder and `_2` name preview, followed by a prefilled measurement form.
 - `klipper edit`: show a candidate's edit and caption status, move boundaries by words (`--start-word`, `--end-word`), seat `--start`/`--end` on word or sentence boundaries (`--snap`), replace caption text, edit, split and merge cues, reset captions, switch the caption preset and add terms to the recognition vocabulary. Corrections never re-run ASR; each content change raises the revision and drops approval.
 - `proof`, `approve`, `export` and `edit` accept optional `--candidate` and `--expect-revision N` checks. The desktop always sends them, so a screen that is out of date is rejected ("Proje başka yerde değişti, yeniden yükleyin.") and reloaded instead of approving or exporting another candidate.
-- Moving a clip boundary keeps corrected captions: cues at the edge are trimmed with their text, cues outside the range are kept in the new optional `edit.hidden_cues` field and return when the boundary moves back. Saving unchanged text does not raise the revision or count as an edit.
+- Moving a clip boundary keeps corrected captions: cues at the edge are trimmed with their text, cues outside the range are kept in the new optional `edit.hidden_cues` field and return when the boundary moves back. A trimmed cue that is later edited, split or merged stays as edited. Saving unchanged text, including unchanged automatic captions, does not raise the revision, drop approval or count as an edit.
+- The review screen's selection, proof and approval steps also send the revision on screen (`review --expect-revision N --json-progress`), and reload when the project changed elsewhere.
 - `klipper export --dry-run` prints the collision-free file name an export would use.
 
 ### Changed
@@ -19,7 +20,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Upgrade notes
 
-- Projects now store hidden caption corrections in `edit.hidden_cues`. Klipper 0.4.0 and earlier cannot open a `project.json` saved by this version; keep a copy of the project folder if you need to go back.
+- Caption corrections hidden by a range change are stored in the optional `edit.hidden_cues` field. The field is written only while such corrections exist; Klipper 0.4.0 opens every other project saved by this version. To go back to 0.4.0 with hidden corrections, move the boundary back or reset captions first.
 
 ## [0.4.0] - 2026-12-16
 

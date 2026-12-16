@@ -281,6 +281,7 @@ class Review:
     interval: Range
     context: Range
     position_ms: int
+    revision: int = 0
 
 
 def review(
@@ -292,9 +293,12 @@ def review(
     position_ms: int | None = None,
     select_only: bool = False,
     style: str | None = None,
+    expected_revision: int | None = None,
 ) -> Review:
     """Render a context clip and persist its selected source position."""
     before = store.open_project(folder)
+    if expected_revision is not None and before.revision != expected_revision:
+        raise ValueError(STALE)
     candidate = _candidate(before, reference)
     state = before.ui_state
     if state is not None and state.candidate_id != candidate.id:
@@ -342,8 +346,8 @@ def review(
         project.edit = project.edit.model_copy(update={"style_id": style})
     video = folder / source.path
     if select_only:
-        store.save_project(folder, project, expected=before)
-        return Review(video, candidate, interval, context, position_ms)
+        saved = store.save_project(folder, project, expected=before)
+        return Review(video, candidate, interval, context, position_ms, saved.revision)
     info = probe(video)
     if source.audio_index is None:
         raise MediaError("The project has no selected audio stream.")
@@ -361,11 +365,11 @@ def review(
         preset="ultrafast",
     )
     try:
-        store.save_project(folder, project, expected=before)
+        saved = store.save_project(folder, project, expected=before)
     except (OSError, ValueError, RuntimeError):
         path.unlink(missing_ok=True)
         raise
-    return Review(path, candidate, interval, context, position_ms)
+    return Review(path, candidate, interval, context, position_ms, saved.revision)
 
 
 def measure(

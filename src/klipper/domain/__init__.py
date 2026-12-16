@@ -4,7 +4,14 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 SCHEMA_VERSION = 1
 
@@ -206,6 +213,16 @@ class Edit(_Model):
     # Corrected cues the current range hides or trims, restored when it grows back.
     hidden_cues: list[Cue] = Field(default_factory=list)
     approved_revision: Revision | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_empty_hidden_cues(
+        self, handler: SerializerFunctionWrapHandler
+    ) -> dict[str, object]:
+        """Leave out an empty hidden_cues so Klipper 0.4.0 still opens the file."""
+        data = handler(self)
+        if not self.hidden_cues:
+            data.pop("hidden_cues", None)
+        return data
 
     @model_validator(mode="after")
     def validate_cues(self) -> Self:

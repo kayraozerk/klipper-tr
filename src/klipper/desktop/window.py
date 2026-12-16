@@ -245,14 +245,16 @@ class Window(QMainWindow):
             self.run([command, folder])
         else:
             queue = []
-            # The selection saves first, so later steps pin the candidate only.
+            # Each step expects the revision the previous step printed.
             candidate = ["--candidate", self.review.candidate.id]
             if command == "proof":
-                queue.append(["proof", folder, "--quick", *candidate])
+                queue.append(
+                    ["proof", folder, "--quick", *candidate, "--expect-revision"]
+                )
             elif command == "approve":
                 queue.extend(
                     [
-                        ["proof", folder, *candidate],
+                        ["proof", folder, *candidate, "--expect-revision"],
                         ["approve", folder, *candidate, "--revision"],
                     ]
                 )
@@ -411,7 +413,11 @@ class Window(QMainWindow):
                 tr.STOPPED if self.job.cancelled else f"{tr.FAIL} · {error or command}"
             )
             if command == "review" and self.pages.currentWidget() is self.review:
-                self.review.select(self.review.items.currentRow())
+                row = self.review.items.currentRow()
+                # A selection rejected as stale shows the project as it is now.
+                if "başka yerde değişti" in error:
+                    self.open_project(Path(args[1]))
+                self.review.go(row)
             if (
                 command in ("approve", "proof", "export")
                 and self.pages.currentWidget() is self.review
