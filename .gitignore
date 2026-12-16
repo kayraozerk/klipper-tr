@@ -47,3 +47,4 @@ olcum.csv
 *.srt
 *.ass
 !/tests/fixtures/**
+/çıktılar/

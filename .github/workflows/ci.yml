@@ -28,7 +28,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg libegl1 libxkbcommon0 libopengl0 libpulse0
       - name: Install FFmpeg with libass on macOS
         if: runner.os == 'macOS'
         run: |
@@ -39,3 +39,5 @@ jobs:
       - run: uv run --no-sync ruff format --check
       - run: uv run --no-sync klipper doctor
       - run: uv run --no-sync pytest
+        env:
+          QT_QPA_PLATFORM: offscreen

@@ -5,6 +5,12 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Turkish desktop application via `klipper gui` or `klipper-gui`, with drag and drop, recent projects, candidate review, context playback, proof approval, export playback and measurements.
+- CLI-derived tool forms, cancellable background processes and live progress. The desktop quick workflow writes to `çıktılar/<recording>/`.
+- `python -m klipper`, optional JSON reports for `doctor`, `auto` and `suggest`, source-only selection and caption presets in `review`, and per-candidate measurements without changing the current edit.
+
 ### Changed
 
 - Keep each recording's exports (`c1` through `c3` with MP4, SRT and JSON files) in its own folder, with working files under `.klipper/`. The checkout defaults to `çıktılar/`; installed copies fall back to `~/Movies/Klipper`. Override the root with `KLIPPER_OUTPUT_DIR` or `--out`.

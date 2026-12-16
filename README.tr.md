@@ -11,7 +11,7 @@
 Klipper, uzun Türkçe yayınları kendi bilgisayarınızda altyazılı dikey kliplere dönüştürmenizi amaçlıyor.
 
 **v0.3.0** — `klipper auto` tek komutla Türkçe bir kaydı altyazılı dikey kliplere dönüştürür.
-Apple Silicon üzerinde çalışır; model bir kez indirildikten sonra tamamen çevrimdışıdır. Henüz arayüz yok.
+Apple Silicon üzerinde çalışır; model bir kez indirildikten sonra tamamen çevrimdışıdır.
 `auto` klipleri otomatik onayladığı için paylaşmadan önce her klibi izleyin.
 
 ## Hızlı başlangıç
@@ -40,6 +40,9 @@ Aynı kayıt ve ses iziyle mevcut proje sürdürülür. Farklı bir iz ayrı kla
 
 Adım adım anlatım için [docs/kullanim.md](docs/kullanim.md) dosyasına bakın.
 
+Masaüstü için modeli indirdikten sonra `uv sync --group gui` ve ardından `uv run klipper gui` çalıştırın.
+Masaüstü hızlı akışı klipleri `çıktılar/<video adı>/` altına kaydeder.
+
 ## Neden Klipper?
 
 Hedef, Türkçe konuşma içeren kayıtları ücretsiz ve çevrimdışı işleyebilmek.
@@ -55,7 +58,7 @@ Klipper paylaşım yapmaz. Kendi kayıtlarınızı veya düzenleme izniniz olan 
 | v0.2.0 | Çevrimdışı Türkçe döküm, prova, onay ve dışa aktarma (sığdırma kadrajı) | Yayımlandı |
 | v0.3.0 | Komut satırında klip önerileri, `klipper auto`, pilot ölçümler | Yayımlandı |
 | v0.4 | Kadraj biçimleri ve şablonlar | Sırada |
-| v0.5 | Masaüstü inceleme (arayüz) | Planlandı |
+| v0.5 | Masaüstü inceleme (arayüz) | Henüz yayımlanmadı |
 
 ## Kaynak koddan kurulum
 

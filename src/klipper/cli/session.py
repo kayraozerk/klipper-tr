@@ -2,6 +2,7 @@
 
 import argparse
 import errno
+import json
 import math
 import re
 import resource
@@ -127,6 +128,15 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         "--at", type=_clock, help="Save a playhead position on the source timeline"
     )
 
+    review.add_argument(
+        "--select-only",
+        action="store_true",
+        help="Save the selection without encoding a context video",
+    )
+    review.add_argument(
+        "--style", choices=("reels", "sade"), help="Caption preset for this edit"
+    )
+
     measure = subcommands.add_parser("measure", help="Record a pilot measurement")
     measure.add_argument("project", type=Path, help="Project folder")
     measure.add_argument(
@@ -149,6 +159,10 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         choices=("klipper", "manual"),
         default="klipper",
         help="How the clip was made (default: klipper)",
+    )
+
+    measure.add_argument(
+        "--candidate", help="Measure a specific candidate without switching the edit"
     )
 
     auto = subcommands.add_parser(
@@ -185,6 +199,12 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
             type=_count,
             metavar="N",
             help="Zero-based audio track number (default priority: Turkish, original, default, first)",
+        )
+    for parser in (auto, suggest):
+        parser.add_argument(
+            "--json-progress",
+            action="store_true",
+            help="Emit progress and results as JSON lines",
         )
     for parser in (auto, bench):
         language_option(parser)
@@ -255,6 +275,15 @@ def _permission(args: argparse.Namespace) -> Permission:
     return Permission(use=args.use_permission, demo=args.demo_permission)
 
 
+def _report(enabled: bool, message: str, **data: object) -> None:
+    print(
+        json.dumps(dict(message=message, **data), ensure_ascii=False)
+        if enabled
+        else message,
+        flush=True,
+    )
+
+
 def _audio(source: Path, number: int | None) -> tuple[MediaInfo, int | None]:
     """Resolve an audio ordinal without changing the container order."""
     info = probe(source.expanduser())
@@ -269,13 +298,22 @@ def _audio(source: Path, number: int | None) -> tuple[MediaInfo, int | None]:
 
 
 def _transcribe(
-    folder: Path, model: str, *, allow_language_mismatch: bool = False
+    folder: Path,
+    model: str,
+    *,
+    allow_language_mismatch: bool = False,
+    json_progress: bool = False,
 ) -> Transcript:
     def report(event: asr.Progress) -> None:
         suffix = " (önbellekten)" if event.cached else ""
-        print(f"Döküm bölümü {event.completed}/{event.total}{suffix}", flush=True)
+        _report(
+            json_progress,
+            f"Döküm bölümü {event.completed}/{event.total}{suffix}",
+            completed=event.completed,
+            total=event.total,
+        )
 
-    print(f"Döküm hazırlanıyor ({model})", flush=True)
+    _report(json_progress, f"Döküm hazırlanıyor ({model})")
     return asr.transcribe(
         folder,
         MLXWhisper(model),
@@ -285,7 +323,8 @@ def _transcribe(
 
 
 def _auto(args: argparse.Namespace) -> int:
-    print("Proje hazırlanıyor…", flush=True)
+    progress = args.json_progress
+    _report(progress, "Proje hazırlanıyor…")
     info, index = _audio(args.source, args.audio_track)
     folder, resumed = session.initialize(
         args.source,
@@ -297,10 +336,13 @@ def _auto(args: argparse.Namespace) -> int:
     )
     output = folder.parent
     label = "Proje (devam ediliyor)" if resumed else "Proje"
-    print(f"{label}: {folder}", flush=True)
+    _report(progress, f"{label}: {folder}", project=str(folder))
     try:
         transcript = _transcribe(
-            folder, args.model, allow_language_mismatch=args.allow_language_mismatch
+            folder,
+            args.model,
+            allow_language_mismatch=args.allow_language_mismatch,
+            json_progress=progress,
         )
     except store.ImmutableTranscriptError as exc:
         raise ValueError(
@@ -313,25 +355,35 @@ def _auto(args: argparse.Namespace) -> int:
             f"Güvenilmez döküm ({count}/{total} cümle). Klip oluşturulmadı. "
             "Ses izinin Türkçe olduğunu kontrol edin ve doğru izi --audio-track N ile seçin."
         )
-    print("Adaylar değerlendiriliyor…", flush=True)
+    _report(progress, "Adaylar değerlendiriliyor…")
     result = session.suggest(folder)
     if result is None:
         raise ValueError("Döküm oluşturulamadı.")
     if not result.candidates:
-        _empty(result.elimination_reasons)
+        if progress:
+            _report(True, "Uygun aday bulunamadı.", reasons=result.elimination_reasons)
+        else:
+            _empty(result.elimination_reasons)
         return 0
     rows = []
     failed = False
     candidates = result.candidates[: args.maximum]
     for index, candidate in enumerate(candidates, 1):
-        print(
-            f"Aday {index}/{len(candidates)} için tam prova hazırlanıyor…", flush=True
+        _report(
+            progress,
+            f"Aday {index}/{len(candidates)} için tam prova hazırlanıyor…",
+            completed=index - 1,
+            total=len(candidates),
         )
         try:
             project = session.select_edit(folder, candidate)
             done = _exported(folder, project, index)
             if done is not None:
-                print(f"Aday {index}: zaten dışa aktarılmış, atlanıyor.", flush=True)
+                _report(
+                    progress,
+                    f"Aday {index}: zaten dışa aktarılmış, atlanıyor.",
+                    path=str(done),
+                )
                 rows.append((*_auto_row(index, candidate), done.name))
                 continue
             proof = application.proof(folder)
@@ -344,7 +396,17 @@ def _auto(args: argparse.Namespace) -> int:
             print(f"Aday {index}: {_explain(exc)}", file=sys.stderr)
             rows.append((*_auto_row(index, candidate), "Dışa aktarılamadı"))
         else:
+            if progress:
+                _report(True, f"Aday {index}: {exported.path}", path=str(exported.path))
             rows.append((*_auto_row(index, candidate), Path(exported.path).name))
+    if progress:
+        _report(
+            True,
+            f"Çıktı klasörü: {output}",
+            completed=len(candidates),
+            total=len(candidates),
+        )
+        return int(failed)
     _table(("Aday", "Zaman", "Puan", "Uyarılar", "Çıktı"), rows)
     print(f"Çıktı klasörü: {output}")
     print("Klipler otomatik onaylandı; paylaşmadan önce izleyin.")
@@ -456,6 +518,12 @@ def _run(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        elif args.json_progress:
+            _report(
+                True,
+                f"{len(result.candidates)} aday",
+                reasons=result.elimination_reasons,
+            )
         elif not result.candidates:
             _empty(result.elimination_reasons)
         else:
@@ -473,6 +541,8 @@ def _run(args: argparse.Namespace) -> int:
             include_question=args.include_question,
             context_ms=args.context,
             position_ms=args.at,
+            select_only=args.select_only,
+            style=args.style,
         )
         print(f"Aday: {result.candidate.id} | Zaman: {_span(result.interval)}")
         print(f"Bağlam: {_span(result.context)}")
@@ -491,6 +561,7 @@ def _run(args: argparse.Namespace) -> int:
                 active_min=args.active_min,
                 total_min=args.total_min,
                 method=args.method,
+                reference=args.candidate,
             )
         )
     return 0
