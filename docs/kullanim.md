@@ -68,6 +68,33 @@ Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te
 5. Altyazı şablonunu seçin. **Prova** ile hızlı önizlemeyi oynatın. **Onayla** tam çözünürlükte prova oluşturur ve doğrulanan sürümü onaylar. **Dışa aktar** onaylı dosyayı altyazı ve makbuzuyla kaydeder.
 6. **Ölçüm** penceresinde klibin kullanılıp kullanılmadığını, düzeltme sayısını ve aktif çalışma süresini girin. **Ölçümü kaydet** proje klasöründeki `olcum.csv` dosyasına bir satır ekler.
 
+### Düzelt: zaman, altyazı ve kadraj
+
+**Adaylar** ekranında bir aday seçip **Düzelt** düğmesine basın. Seçim kaydedilir ve **Düzelt** sekmesi açılır. Bu ekrandaki her düğme arka planda `klipper edit` komutunu çalıştırır. Aynı düzeltmeyi terminalden de yapabilirsiniz. Her düzeltme proje revizyonunu bir artırır ve onayı düşürür. Üstte **Onay gerekli** rozeti görünür; dışa aktarmadan önce yeniden **Onayla** gerekir.
+
+- **Zaman**: Başlangıç ve bitiş için **− kelime** / **+ kelime** düğmeleri sınırı bir kelime kaydırır. Dökümde bir kelimeye tıklayınca, seçili sınır (başlangıç veya bitiş) o kelimeye oturur. **Cümle sınırına oturt** işaretliyse cümlenin başına veya sonuna oturur. Alt (⌥) tuşuyla tıklamak tıklanan noktadan serbest keser. Cümle ortasındaki kesimler ⚠ ile, süre 30–60 sn hedefine göre ✓/✗ ile gösterilir.
+- **Altyazı**: Tabloda her altyazının zamanı, metni ve durumu yer alır: ✗ taşma güvenli alana sığmayan satırı, ⚠ hız okuma hızı aşımını gösterir. Satırı seçin, metni düzeltip **Metni kaydet** ile kaydedin. Yeni satır, altyazıyı iki satıra böler. **Böl** imlecin bulunduğu kelimeden ikiye ayırır. **Sonrakiyle birleştir** iki altyazıyı birleştirir. **Bul / Değiştir** bütün altyazılarda uygulanır. **Sözlüğe ekle** doğru yazımı sonraki dökümlerde kullanılmak üzere kullanıcı sözlüğüne (`names.txt`) ekler. Metin düzeltmeleri dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. **Otomatik altyazıya dön** düzeltmeleri siler. Şablon (Reels/Sade) da bu sekmeden değiştirilebilir.
+- **Kadraj**: Şimdilik yalnız **Sığdır (fit)** modu var. Önizleme 9:16 çerçeveyi, Instagram Reels güvenli alanını ve altyazı konumunu gösterir. Sabit kırpma ve korunan bölge (logo, konuk) v0.4'te gelecek.
+
+Sağdaki **Hızlı prova** 540×960 boyutunda hızlı bir önizleme üretir. **Her düzeltmeden sonra hızlı prova** işaretliyse bu prova her düzeltmeden sonra kendiliğinden yapılır. **Onayla** son çözünürlükte tam prova üretir ve tam olarak o revizyonu onaylar. **Dışa Aktar ⌘E** penceresinde şablonu ve çıktı klasörünü seçersiniz. Kaydedilecek dosya adı önceden gösterilir. `c1.mp4` doluysa dosyanın üzerine yazılmaz; `c1_2.mp4` önerilir. Dışa aktarılan MP4 onaylanan provanın aynısıdır. Ardından düzeltme sayısı ve aktif süre önceden doldurulmuş **Ölçüm** formu açılır.
+
+Terminal karşılıkları:
+
+```sh
+uv run klipper edit <proje> 1                          # durumu ve altyazı tablosunu göster
+uv run klipper edit <proje> 1 --start-word 1           # başlangıcı bir kelime ileri al
+uv run klipper edit <proje> --start 12.4 --snap word   # en yakın kelime başına oturt (sentence, free)
+uv run klipper edit <proje> --replace "Atölye" "Dükkân"
+uv run klipper edit <proje> --cue 2 --text "Yeni metin"
+uv run klipper edit <proje> --cue 2 --split            # --split-at K, --merge, --reset-captions
+uv run klipper edit <proje> --add-term "Ayşe Yılmaz"
+uv run klipper export <proje> --dry-run                # kullanılacak dosya adını göster
+```
+
+Sınırı daraltınca elle düzeltilmiş altyazılar silinmez. Kenardaki altyazı yeni sınıra kırpılır ve metni korunur. Tamamen dışarıda kalanlar projede saklanır; sınırı geri aldığınızda geri gelir. Aynı metni yeniden kaydetmek düzeltme sayılmaz. Masaüstündeki her komut ekrandaki adayı ve revizyonu da gönderir. Proje başka bir yerde değiştiyse komut reddedilir ve ekran yeniden yüklenir. Terminalde aynı denetim için `--candidate` ve `--expect-revision N` seçeneklerini kullanabilirsiniz.
+
+Sözlüğe eklenen terim sonraki dökümlerin girdisine girer. Bu nedenle aynı kaydı yeniden döküme sokarken `transcribe --force` veya `auto --fresh` gerekir.
+
 ### Araçlar ve kısayollar
 
 **Araçlar** panelindeki listeden komutu seçin, yıldızlı alanları doldurun ve **Çalıştır** düğmesine basın. **Komut yardımı** özgün CLI yardımını günlükte gösterir. Örneğin **auto** formunda çıktı klasörünü, modeli ve klip sayısını seçebilirsiniz. Burada boş alanlar komutun kendi varsayılanlarını kullanır. Aynı kayıt için mevcut projeye devam edilirken ilk izinler korunur. İzinler değiştiyse **yeni proje** seçeneğini (`--fresh`) kullanın.
@@ -79,7 +106,9 @@ Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te
 | J / K / L | 5 saniye geri git / duraklat / 5 saniye ileri git |
 | 1 / 2 / 3 | İlgili adaya git |
 | R | Adayı reddet veya reddi geri al |
-| ⌘E | Onaylı klibi dışa aktar |
+| ⌘E | Onaylı klibi dışa aktar (Düzelt ekranında dışa aktarma penceresini açar) |
+| [ / ] | Düzelt: başlangıcı bir kelime geri / ileri al |
+| { / } | Düzelt: bitişi bir kelime geri / ileri al |
 
 ## 5. Klip üretin
 

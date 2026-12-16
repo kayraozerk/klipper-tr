@@ -254,6 +254,24 @@ def _candidate(project: Project, reference: str | None) -> Candidate:
     )
 
 
+STALE = "Proje başka yerde değişti, yeniden yükleyin."
+
+
+def ensure_current(
+    project: Project, reference: str | None, revision: int | None
+) -> None:
+    """Reject a command aimed at a candidate or revision no longer on disk."""
+    if revision is not None and project.revision != revision:
+        raise ValueError(STALE)
+    if reference is not None:
+        try:
+            candidate = _candidate(project, reference)
+        except ValueError as exc:
+            raise ValueError(STALE) from exc
+        if project.edit is None or project.edit.candidate_id != candidate.id:
+            raise ValueError(STALE)
+
+
 @dataclass(frozen=True)
 class Review:
     """Context preview with both source and preview-relative playhead positions."""

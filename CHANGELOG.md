@@ -5,6 +5,22 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Desktop **Düzelt** view with Time, Captions and Framing tabs, a revision and "Onay gerekli" badge, optional quick proof after each correction, full proof on approve, and an export dialog (⌘E) with template, folder and `_2` name preview, followed by a prefilled measurement form.
+- `klipper edit`: show a candidate's edit and caption status, move boundaries by words (`--start-word`, `--end-word`), seat `--start`/`--end` on word or sentence boundaries (`--snap`), replace caption text, edit, split and merge cues, reset captions, switch the caption preset and add terms to the recognition vocabulary. Corrections never re-run ASR; each content change raises the revision and drops approval.
+- `proof`, `approve`, `export` and `edit` accept optional `--candidate` and `--expect-revision N` checks. The desktop always sends them, so a screen that is out of date is rejected ("Proje başka yerde değişti, yeniden yükleyin.") and reloaded instead of approving or exporting another candidate.
+- Moving a clip boundary keeps corrected captions: cues at the edge are trimmed with their text, cues outside the range are kept in the new optional `edit.hidden_cues` field and return when the boundary moves back. Saving unchanged text does not raise the revision or count as an edit.
+- `klipper export --dry-run` prints the collision-free file name an export would use.
+
+### Changed
+
+- The desktop format label reads the loudness target from the selected caption template. The candidate list no longer shows a horizontal scroll bar.
+
+### Upgrade notes
+
+- Projects now store hidden caption corrections in `edit.hidden_cues`. Klipper 0.4.0 and earlier cannot open a `project.json` saved by this version; keep a copy of the project folder if you need to go back.
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

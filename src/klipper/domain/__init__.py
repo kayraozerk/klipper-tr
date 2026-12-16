@@ -203,6 +203,8 @@ class Edit(_Model):
     protected_regions: list[NormalizedRect]
     style_id: Identifier
     cues: list[Cue]
+    # Corrected cues the current range hides or trims, restored when it grows back.
+    hidden_cues: list[Cue] = Field(default_factory=list)
     approved_revision: Revision | None = None
 
     @model_validator(mode="after")
@@ -284,7 +286,8 @@ class Project(_VersionedDocument):
             if self.edit.range.end_ms > self.source.duration_ms:
                 raise ValueError("edit range exceeds source duration_ms")
             if any(
-                cue.range.end_ms > self.source.duration_ms for cue in self.edit.cues
+                cue.range.end_ms > self.source.duration_ms
+                for cue in [*self.edit.cues, *self.edit.hidden_cues]
             ):
                 raise ValueError("cue range exceeds source duration_ms")
             if self.edit.approved_revision not in (None, self.revision):
@@ -316,5 +319,5 @@ class Project(_VersionedDocument):
                 candidate.sentence_ids, sentence_ids, "candidate sentence_ids"
             )
         if self.edit is not None:
-            for cue in self.edit.cues:
+            for cue in [*self.edit.cues, *self.edit.hidden_cues]:
                 _require_references(cue.sentence_ids, sentence_ids, "cue sentence_ids")

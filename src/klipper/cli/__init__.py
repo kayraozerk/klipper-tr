@@ -122,6 +122,17 @@ def build_parser() -> argparse.ArgumentParser:
     ):
         action = subcommands.add_parser(command, help=description)
         action.add_argument("project", type=Path, help="Project folder")
+        action.add_argument(
+            "--candidate",
+            help="Fail unless the current edit belongs to this candidate ID or row",
+        )
+        if command != "approve":
+            action.add_argument(
+                "--expect-revision",
+                type=int,
+                metavar="N",
+                help="Fail unless the project is still at revision N",
+            )
         if command == "proof":
             action.add_argument(
                 "--quick", action="store_true", help="Render a 540x960 preview"
@@ -139,6 +150,11 @@ def build_parser() -> argparse.ArgumentParser:
                 "--output-dir",
                 type=Path,
                 help="Folder for the MP4, SRT and JSON files (default: the recording's output folder)",
+            )
+            action.add_argument(
+                "--dry-run",
+                action="store_true",
+                help="Only print the MP4 path that export would use",
             )
     session.add_commands(subcommands)
     return parser
@@ -159,11 +175,26 @@ def main() -> int:
 
         try:
             if args.command == "proof":
-                result = application.proof(args.project, quick=args.quick)
+                result = application.proof(
+                    args.project,
+                    quick=args.quick,
+                    candidate=args.candidate,
+                    expected_revision=args.expect_revision,
+                )
             elif args.command == "approve":
-                result = application.approve(args.project, args.revision)
+                result = application.approve(
+                    args.project, args.revision, candidate=args.candidate
+                )
+            elif args.dry_run:
+                print(application.export_target(args.project, args.output_dir))
+                return 0
             else:
-                result = application.export(args.project, args.output_dir)
+                result = application.export(
+                    args.project,
+                    args.output_dir,
+                    candidate=args.candidate,
+                    expected_revision=args.expect_revision,
+                )
         except (OSError, ValueError, RuntimeError, MediaError) as exc:
             print(f"klipper {args.command}: {exc}", file=sys.stderr)
             return 1

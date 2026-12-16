@@ -48,6 +48,7 @@ COMMANDS = {
     "transcribe": "Döküm oluştur",
     "suggest": "Adayları bul",
     "review": "Adayı incele",
+    "edit": "Klibi düzelt",
     "proof": "Prova oluştur",
     "approve": "Provayı onayla",
     "export": "Dışa aktar",
@@ -87,6 +88,18 @@ FIELDS = {
     "allow_language_mismatch": "Dil uyuşmazlığına rağmen devam et",
     "select_only": "Bağlam videosu üretmeden seçimi kaydet",
     "style": "Altyazı şablonu",
+    "snap": "Sınırın oturacağı yer",
+    "start_word": "Başlangıcı kelime kaydır (− geri)",
+    "end_word": "Bitişi kelime kaydır (− geri)",
+    "replace": "Bul ve değiştir (iki değer)",
+    "cue": "Altyazı numarası",
+    "text": "Altyazının yeni metni",
+    "split": "Altyazıyı ikiye böl",
+    "split_at": "Bölmede ilk parçadaki kelime sayısı",
+    "merge": "Sonraki altyazıyla birleştir",
+    "reset_captions": "Altyazı düzeltmelerini sil, otomatiğe dön",
+    "add_term": "Sözlüğe eklenecek yazım",
+    "dry_run": "Yalnız kaydedilecek dosya adını göster",
 }
 CHOICES = {
     "yes": "Evet",
@@ -95,6 +108,9 @@ CHOICES = {
     "klipper": "Klipper",
     "reels": "Reels",
     "sade": "Sade",
+    "word": "Kelime",
+    "sentence": "Cümle",
+    "free": "Serbest",
 }
 PREVIEW = "Önizleme   /   9:16"
 INSPECT = "İnceleme"
@@ -126,7 +142,7 @@ APPROVE = "Onayla"
 EXPORT = "Dışa aktar"
 APPROVAL = "Onay gerekli"
 APPROVED = "Onaylandı"
-FORMAT = "1080 × 1920   ·   H.264   ·   AAC   ·   −14 LUFS\nMP4 + SRT + JSON"
+FORMAT = "1080 × 1920   ·   H.264   ·   AAC   ·   {} LUFS\nMP4 + SRT + JSON"
 MEASURE = "Ölçüm"
 SAVE_MEASURE = "Ölçümü kaydet"
 CLOSE = "Kapat"
@@ -139,3 +155,53 @@ MISSING_GUI = "Masaüstü için uv sync --group gui çalıştırın."
 TRANSCRIBED = "Döküm bölümü {}/{}"
 NO_MODEL = "Yerel model bulunamadı veya eksik. Model kurulumunu kontrol edin."
 MINUTES_ERROR = "Toplam süre aktif süreden kısa olamaz."
+EDIT = "Düzelt"
+EDIT_TITLE = "Düzelt   ·   aday {}   ·   {} – {}"
+TIME = "Zaman"
+CAPTIONS = "Altyazı"
+FRAMING = "Kadraj"
+START_AT = "Başlangıç   {}"
+END_AT = "Bitiş   {}"
+LESS_WORD = "− kelime"
+MORE_WORD = "+ kelime"
+DURATION = "Süre  {:.1f} sn   {}   (hedef 30–60 sn)"
+CLICK_SETS = "Dökümde tıklama:"
+CLICK_START = "Başlangıcı ayarlar"
+CLICK_END = "Bitişi ayarlar"
+SENTENCE_SNAP = "Cümle sınırına oturt"
+CLICK_HINT = "Tıklanan sınır kelimeye oturur. Alt (⌥) ile tıklarsanız serbest keser. Kısayol: [ ] başlangıç, { } bitiş."
+NO_WARNINGS = "Uyarı yok."
+REVISION = "Revizyon {}"
+QUICK = "Hızlı prova"
+QUICK_AUTO = "Her düzeltmeden sonra hızlı prova"
+BACK_TO_REVIEW = "Adaylara dön"
+EXPORT_E = "Dışa Aktar  ⌘E"
+CUE_HEADERS = ("Zaman", "Metin", "Durum")
+CUE_OK = "✓"
+CUE_OVERFLOW = "✗ taşma"
+CUE_FAST = "⚠ hız {:.0f} kr/sn"
+SAVE_TEXT = "Metni kaydet"
+SPLIT = "Böl"
+MERGE = "Sonrakiyle birleştir"
+RESET = "Otomatik altyazıya dön"
+FIND = "Bul"
+REPLACE = "Değiştir"
+REPLACE_ALL = "Tümünü değiştir"
+ADD_TERM = "Sözlüğe ekle"
+TERM_HINT = "Doğru yazımı sonraki dökümlerde kullanır. Bu projenin dökümü değişmez. Aynı kaydı yeniden döküme sokmak için --force gerekir."
+CAPTION_NOTE = "Metin düzeltmesi dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. Anlam otomatik kısaltılmaz."
+MANUAL = "Elle düzeltilmiş altyazı"
+AUTOMATIC = "Otomatik altyazı"
+SELECT_CUE = "Önce bir altyazı satırı seçin."
+MODE = "Kadraj modu"
+FIT = "Sığdır (fit)"
+CROP_LATER = "Sabit kırpma   ·   v0.4'te"
+FRAMING_NOTE = "Şimdilik yalnız sığdırma var: görüntünün tamamı 9:16 çerçeveye sığar. Sürüklenebilir kırpma dikdörtgeni ve korunan bölge (logo, konuk) çizimi v0.4'te gelecek. Çizgiler Instagram Reels güvenli alanını ve altyazı konumunu gösterir."
+EDIT_ERROR = "Düzeltme görünümü açılamadı"
+EXPORT_TITLE = "Dışa aktar"
+TEMPLATE = "Altyazı şablonu"
+TEMPLATE_NOTE = "Şablonu değiştirmek onayı düşürür; ardından yeniden Onayla gerekir."
+TEMPLATE_CHANGED = "Şablon değişti. Onayla ile tam provayı yeniden onaylayın."
+TARGET = "Kaydedilecek dosya:  {}"
+TARGET_TAKEN = "{} zaten var. Üzerine yazılmaz; {} olarak kaydedilecek."
+EXPORT_NEEDS_APPROVAL = "Dışa aktarmadan önce Onayla ile güncel revizyonu onaylayın."

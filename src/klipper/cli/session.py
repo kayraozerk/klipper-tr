@@ -18,7 +18,7 @@ from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper
 from klipper.domain import Candidate, Permission, Project, Range, Transcript
 from klipper.media import MediaError, MediaInfo, probe
 
-COMMANDS = {"init", "suggest", "review", "measure", "auto", "bench"}
+COMMANDS = {"init", "suggest", "review", "edit", "measure", "auto", "bench"}
 _OLD_TRANSCRIPT = (
     "Bu proje eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh kullanın."
 )
@@ -36,6 +36,13 @@ def _count(value: str) -> int:
     number = int(value)
     if number < 0:
         raise argparse.ArgumentTypeError("expected a non-negative integer")
+    return number
+
+
+def _ordinal(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("expected a positive integer")
     return number
 
 
@@ -140,6 +147,85 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         "--style", choices=("reels", "sade"), help="Caption preset for this edit"
     )
 
+    edit = subcommands.add_parser(
+        "edit",
+        help="Show or correct a candidate's range, captions and caption preset",
+    )
+    edit.add_argument("project", type=Path, help="Project folder")
+    edit.add_argument(
+        "candidate", nargs="?", help="Candidate ID or row number (default: current)"
+    )
+    edit.add_argument(
+        "--start", type=_clock, help="New start on the source timeline (seconds)"
+    )
+    edit.add_argument(
+        "--end", type=_clock, help="New end on the source timeline (seconds)"
+    )
+    edit.add_argument(
+        "--snap",
+        choices=("word", "sentence", "free"),
+        default="word",
+        help="Seat --start/--end on a word or sentence boundary (default: word)",
+    )
+    edit.add_argument(
+        "--start-word",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Move the start by N words (negative: earlier)",
+    )
+    edit.add_argument(
+        "--end-word",
+        type=int,
+        default=0,
+        metavar="N",
+        help="Move the end by N words (negative: earlier)",
+    )
+    edit.add_argument(
+        "--replace",
+        nargs=2,
+        metavar=("FIND", "REPLACE"),
+        help="Replace text in every caption without re-running recognition",
+    )
+    edit.add_argument(
+        "--cue",
+        type=_ordinal,
+        metavar="N",
+        help="Caption number for --text/--split/--merge",
+    )
+    edit.add_argument("--text", help="New text for caption N (newline breaks a line)")
+    edit.add_argument(
+        "--split", action="store_true", help="Split caption N into two captions"
+    )
+    edit.add_argument(
+        "--split-at",
+        type=_ordinal,
+        metavar="K",
+        help="Words kept in the first half when splitting (default: half)",
+    )
+    edit.add_argument(
+        "--merge", action="store_true", help="Merge caption N with the next caption"
+    )
+    edit.add_argument(
+        "--reset-captions",
+        action="store_true",
+        help="Discard caption corrections and use automatic captions",
+    )
+    edit.add_argument(
+        "--style", choices=("reels", "sade"), help="Caption preset for this edit"
+    )
+    edit.add_argument(
+        "--expect-revision",
+        type=int,
+        metavar="N",
+        help="Fail unless the project is still at revision N",
+    )
+    edit.add_argument(
+        "--add-term",
+        metavar="TERM",
+        help="Add a spelling to the recognition vocabulary for future transcripts",
+    )
+
     measure = subcommands.add_parser("measure", help="Record a pilot measurement")
     measure.add_argument("project", type=Path, help="Project folder")
     measure.add_argument(
@@ -203,7 +289,7 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
             metavar="N",
             help="Zero-based audio track number (default priority: Turkish, original, default, first)",
         )
-    for parser in (auto, suggest):
+    for parser in (auto, suggest, edit):
         parser.add_argument(
             "--json-progress",
             action="store_true",
@@ -462,6 +548,86 @@ def _bench(args: argparse.Namespace) -> int:
     return 0
 
 
+def _edit(folder: Path, args: argparse.Namespace) -> int:
+    from klipper.application import editing
+
+    if args.add_term:
+        path = editing.add_term(args.add_term)
+        _report(args.json_progress, f"Sözlüğe eklendi: {args.add_term} ({path})")
+    changes = editing.Changes(
+        style=args.style,
+        start_ms=args.start,
+        end_ms=args.end,
+        start_words=args.start_word,
+        end_words=args.end_word,
+        snap=args.snap,
+        replace=tuple(args.replace) if args.replace else None,
+        cue=args.cue,
+        text=args.text,
+        split=args.split,
+        split_at=args.split_at,
+        merge=args.merge,
+        reset_captions=args.reset_captions,
+    )
+    if changes == editing.Changes(snap=args.snap) and args.cue is None:
+        state = editing.state(folder, args.candidate)
+        if args.expect_revision not in (None, state.project.revision):
+            raise ValueError(session.STALE)
+    else:
+        state = editing.apply(
+            folder, args.candidate, changes, expected_revision=args.expect_revision
+        )
+        if not state.changed and not args.json_progress:
+            print("Değişiklik yok.")
+    edit = state.edit
+    seconds = state.duration_ms / 1000
+    summary = (
+        f"Aday: {state.candidate.id} | Zaman: {_span(edit.range)} | "
+        f"Süre: {seconds:.1f} sn {'✓' if state.duration_ok else '✗'} | "
+        f"Revizyon: {state.project.revision} | "
+        f"{'Onaylandı' if state.approved else 'Onay gerekli'}"
+    )
+    if args.json_progress:
+        _report(
+            True,
+            summary,
+            candidate=state.candidate.id,
+            revision=state.project.revision,
+            changed=state.changed,
+            approved=state.approved,
+            range=edit.range.model_dump(),
+            style=edit.style_id,
+            manual_captions=state.manual,
+            warnings=state.warnings(),
+            cues=[
+                dict(
+                    range=cue.range.model_dump(),
+                    text=cue.text,
+                    overflow=cue.overflow,
+                    fast=cue.fast,
+                )
+                for cue in state.cues
+            ],
+        )
+        return 0
+    print(summary)
+    for warning in state.warnings():
+        print(f"⚠ {warning}")
+    _table(
+        ("#", "Zaman", "Durum", "Metin"),
+        [
+            (
+                str(number),
+                _span(cue.range),
+                "✗ taşma" if cue.overflow else ("⚠ hız" if cue.fast else "✓"),
+                cue.text.replace("\n", " / "),
+            )
+            for number, cue in enumerate(state.cues, 1)
+        ],
+    )
+    return 0
+
+
 def _explain(exc: Exception) -> str:
     """Describe local errors in Turkish without raw errno text."""
     if isinstance(exc, PermissionError):
@@ -537,6 +703,8 @@ def _run(args: argparse.Namespace) -> int:
                     for index, candidate in enumerate(result.candidates, 1)
                 ],
             )
+    elif args.command == "edit":
+        return _edit(folder, args)
     elif args.command == "review":
         result = session.review(
             folder,

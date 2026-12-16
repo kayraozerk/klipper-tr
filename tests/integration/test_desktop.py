@@ -11,11 +11,14 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
 
+import hashlib
+
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import QCheckBox, QComboBox, QPushButton
+from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel, QPushButton
 from pytestqt.qtbot import QtBot
 
 from klipper import store
+from klipper.application import editing
 from klipper.cli import build_parser
 from klipper.desktop import strings as tr
 from klipper.desktop.forms import Form, Tools, registry
@@ -89,6 +92,36 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
             "sade",
         ],
         ["review", "p"],
+        [
+            "edit",
+            "p",
+            "2",
+            "--start",
+            "12.5",
+            "--end",
+            "50",
+            "--snap",
+            "sentence",
+            "--start-word",
+            "-1",
+            "--end-word",
+            "2",
+            "--cue",
+            "3",
+            "--text",
+            "Yeni metin",
+            "--split",
+            "--split-at",
+            "2",
+            "--merge",
+            "--reset-captions",
+            "--style",
+            "sade",
+            "--add-term",
+            "Ad Soyad",
+            "--json-progress",
+        ],
+        ["export", "p", "--dry-run"],
         [
             "measure",
             "p",
@@ -236,6 +269,8 @@ class Adapter:
     def detect_language(self, wav):
         return 'tr', 0.95
     def recognize(self, wav, *, language, initial_prompt):
+        with open('asr-calls', 'a') as calls:
+            calls.write('call\\n')
         if Path('empty').exists():
             return []
         return [Token(text=text, range=Range(start_ms=start,end_ms=start+500))
@@ -398,3 +433,153 @@ def test_tools_error_and_retry(
     qtbot.waitUntil(lambda: not window.job.running)
     assert window.job.args.count("--json-progress") == 1
     assert "Döküm bulunamadı" in window.state.text()
+
+
+def test_editor_corrections_and_export(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None, tmp_path: Path
+) -> None:
+    """Corrections drop approval, snap to words, skip ASR and export the proof."""
+    from shutil import copyfile
+
+    source = tmp_path / "s.mp4"
+    copyfile(recording, source)
+    window.choose(source)
+    window.home.use.click()
+    window.home.step.click()
+    wait_job(qtbot, window)
+    for action in ("transcribe", "suggest"):
+        window.action(action)
+        wait_job(qtbot, window)
+    review, editor = window.review, window.editor
+    folder = review.folder
+    calls = Path("asr-calls").read_text()
+    transcript = (folder / "transcript.json").read_bytes()
+    assert calls
+
+    review.edit.click()
+    wait_job(qtbot, window)
+    assert window.pages.currentWidget() is editor
+    editor.quick_auto.setChecked(False)
+    assert editor.state.edit.range == review.candidate.range
+    assert editor.state.edit.range.start_ms == 5000
+
+    editor.approve.click()
+    wait_job(qtbot, window)
+    assert editor.state.approved and editor.badge.text() == tr.APPROVED
+    assert editor.export.isEnabled()
+    revision = editor.state.project.revision
+
+    # Every correction raises the revision and drops the approval.
+    editor.more_start.click()
+    wait_job(qtbot, window)
+    assert window.pages.currentWidget() is editor
+    assert editor.state.edit.range.start_ms == 11000
+    assert editor.state.project.revision == revision + 1
+    assert not editor.state.approved and editor.badge.text() == tr.APPROVAL
+    assert not editor.export.isEnabled()
+    assert store.open_project(folder).edit.approved_revision is None
+    assert "cümle ortasında" in editor.warnings.text()
+
+    # A click inside a word seats the boundary on the word; Alt cuts freely.
+    words = editor.words
+    qtbot.mouseClick(words.viewport(), Qt.MouseButton.LeftButton, pos=words.point(2))
+    wait_job(qtbot, window)
+    assert editor.state.edit.range.start_ms == 14000
+    qtbot.mouseClick(
+        words.viewport(),
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier.AltModifier,
+        words.point(2),
+    )
+    wait_job(qtbot, window)
+    assert 14000 < editor.state.edit.range.start_ms < 14500
+    qtbot.mouseClick(
+        words.viewport(), Qt.MouseButton.LeftButton, pos=words.point(0, 0.8)
+    )
+    wait_job(qtbot, window)
+    assert editor.state.edit.range.start_ms == 5000
+    assert editor.edits == 4
+
+    # Caption text corrections reuse the saved transcript.
+    editor.tabs.setCurrentIndex(1)
+    editor.table.setCurrentCell(0, 1)
+    editor.text.setPlainText("Nasıl başladınız")
+    editor.save_text.click()
+    wait_job(qtbot, window)
+    assert editor.state.manual and editor.state.cues[0].text == "Nasıl başladınız"
+    assert editor.table.item(0, 2).text().startswith("⚠ hız")  # 16 chars in 0.78 s
+    assert Path("asr-calls").read_text() == calls
+    assert (folder / "transcript.json").read_bytes() == transcript
+    assert "LUFS" in editor.format.text()
+
+    # Saving unchanged text is not counted and keeps the revision.
+    revision = editor.state.project.revision
+    editor.save_text.click()
+    wait_job(qtbot, window)
+    assert editor.state.project.revision == revision and editor.edits == 5
+
+    # A line saved from an outdated screen is rejected and the view reloads.
+    editing.apply(folder, None, editing.Changes(end_words=-1))
+    editor.table.setCurrentCell(0, 1)
+    editor.text.setPlainText("Eski ekran")
+    editor.save_text.click()
+    qtbot.waitUntil(lambda: not window.job.running, timeout=60000)
+    assert "başka yerde değişti" in window.state.text()
+    assert editor.state.project.revision == revision + 1
+    assert all(cue.text != "Eski ekran" for cue in editor.state.cues)
+    assert editor.edits == 5
+    editing.apply(folder, None, editing.Changes(end_words=1))
+
+    # An export from a stale approved screen is rejected, too.
+    editor.reload()
+    editor.approve.click()
+    wait_job(qtbot, window)
+    assert editor.state.approved
+    editing.apply(folder, None, editing.Changes(style="sade"))
+    QTimer.singleShot(
+        0,
+        lambda: (
+            editor.findChild(QDialog, "export")
+            .findChild(QPushButton, "primary")
+            .click()
+        ),
+    )
+    window.export()
+    qtbot.waitUntil(lambda: not window.job.running, timeout=60000)
+    assert "başka yerde değişti" in window.state.text()
+    assert not editor.state.approved and not store.open_project(folder).exports
+    assert window.pages.currentWidget() is editor
+
+    editor.approve.click()
+    wait_job(qtbot, window)
+    assert editor.state.approved
+    proof = json.loads((folder / "cache" / "proofs" / "full.json").read_bytes())
+    targets, measured = [], []
+
+    def export() -> None:
+        dialog = editor.findChild(QDialog, "export")
+        targets.append(dialog.findChild(QLabel, "target").text())
+        dialog.findChild(QPushButton, "primary").click()
+
+    def measure() -> None:
+        form = window.findChild(Form, "measurement")
+        if form is None:
+            QTimer.singleShot(50, measure)
+            return
+        measured.append((form.fields["edits"].text(), form.fields["active_min"].text()))
+        form.parentWidget().reject()
+
+    QTimer.singleShot(0, export)
+    QTimer.singleShot(0, measure)
+    window.export()
+    wait_job(qtbot, window)
+    qtbot.waitUntil(lambda: bool(measured))
+    assert "c1.mp4" in targets[0]
+    (clip,) = window.results.paths
+    assert window.pages.currentWidget() is window.results
+    assert hashlib.sha256(clip.read_bytes()).hexdigest() == proof["sha256"]
+    assert (
+        json.loads(clip.with_suffix(".json").read_bytes())["sha256"] == proof["sha256"]
+    )
+    assert "Nasıl başladınız" in clip.with_suffix(".srt").read_text()
+    assert measured[0][0] == "5"

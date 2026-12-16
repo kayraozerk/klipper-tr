@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtGui import (
     QCloseEvent,
     QDragEnterEvent,
@@ -26,6 +26,7 @@ from klipper.application.layout import PROJECT_FOLDER
 from klipper.cli import build_parser
 
 from . import strings as tr
+from .editor import Editor
 from .forms import Form, Tools, choose_path, registry
 from .home import Home, read_project
 from .jobs import Job
@@ -59,10 +60,13 @@ class Window(QMainWindow):
         self.review = Review(self.settings)
         self.results = Results()
         self.tools = Tools()
+        self.editor = Editor(self.settings)
+        self.pending_edit = False
         self.nav = {}
         for page, title in (
             (self.home, tr.HOME),
             (self.review, tr.REVIEW),
+            (self.editor, tr.EDIT),
             (self.results, tr.RESULTS),
             (self.tools, tr.TOOLS),
         ):
@@ -76,6 +80,10 @@ class Window(QMainWindow):
         self.nav[self.home].setChecked(True)
         self.nav[self.review].setEnabled(False)
         self.nav[self.results].setEnabled(False)
+        self.nav[self.editor].setEnabled(False)
+        self.editor.run.connect(self.run)
+        self.editor.message.connect(self.report)
+        self.editor.back.connect(lambda: self.show_page(self.review))
         self.home.open_file.connect(self.open_file)
         self.home.open_folder.connect(self.open_folder)
         self.home.resume.connect(self.open_project)
@@ -119,7 +127,7 @@ class Window(QMainWindow):
         """Use Qt's platform mapping for Command on macOS."""
         QShortcut(QKeySequence.StandardKey.Open, self, activated=self.open_file)
         QShortcut(QKeySequence("Ctrl+E"), self, activated=self.export)
-        for page in (self.review, self.results):
+        for page in (self.review, self.results, self.editor):
             player = page.player
             for key, callback in [
                 ("Space", player.toggle),
@@ -139,10 +147,13 @@ class Window(QMainWindow):
     def export(self) -> None:
         if self.pages.currentWidget() is self.review:
             self.review.export.click()
+        elif self.pages.currentWidget() is self.editor and not self.job.running:
+            self.editor.export_dialog()
 
     def show_page(self, page: QWidget) -> None:
         self.review.player.pause()
         self.results.player.pause()
+        self.editor.player.pause()
         self.pages.setCurrentWidget(page)
         for target, tab in self.nav.items():
             tab.setChecked(page is target)
@@ -177,7 +188,9 @@ class Window(QMainWindow):
                 if "source" in form.fields:
                     form.fields["source"].setText(str(path))
 
-    def open_project(self, folder: Path, reasons: list[str] | None = None) -> bool:
+    def open_project(
+        self, folder: Path, reasons: list[str] | None = None, *, show: bool = True
+    ) -> bool:
         """Restore a project independent of its original output layout."""
         folder = folder.expanduser().absolute()
         if (folder / PROJECT_FOLDER / "project.json").is_file():
@@ -193,7 +206,9 @@ class Window(QMainWindow):
         self.home.remember(folder)
         self.review.open(folder, project, self.settings.value(key, [], type=list))
         self.nav[self.review].setEnabled(True)
-        self.show_page(self.review)
+        self.nav[self.editor].setEnabled(self.editor.folder == folder)
+        if show:
+            self.show_page(self.review)
         for form in self.tools.forms.values():
             if "project" in form.fields:
                 form.fields["project"].setText(str(folder))
@@ -209,19 +224,48 @@ class Window(QMainWindow):
         folder = str(self.review.folder)
         if command == "measure":
             self.measure()
+        elif command == "edit":
+            # Save the reviewed selection first, then correct that edit.
+            self.pending_edit = True
+            self.run(self.review.selection())
         elif command == "export":
-            self.run(["export", folder])
+            candidate = self.review.candidate.id
+            revision = str(self.review.project.revision)
+            self.run(
+                [
+                    "export",
+                    folder,
+                    "--candidate",
+                    candidate,
+                    "--expect-revision",
+                    revision,
+                ]
+            )
         elif command in ("transcribe", "suggest"):
             self.run([command, folder])
         else:
             queue = []
+            # The selection saves first, so later steps pin the candidate only.
+            candidate = ["--candidate", self.review.candidate.id]
             if command == "proof":
-                queue.append(["proof", folder, "--quick"])
+                queue.append(["proof", folder, "--quick", *candidate])
             elif command == "approve":
-                queue.extend([["proof", folder], ["approve", folder, "--revision"]])
+                queue.extend(
+                    [
+                        ["proof", folder, *candidate],
+                        ["approve", folder, *candidate, "--revision"],
+                    ]
+                )
             self.run(self.review.selection(), queue)
 
-    def measure(self) -> None:
+    def open_editor(self) -> None:
+        if self.review.candidate and self.editor.open(
+            self.review.folder, self.review.candidate.id
+        ):
+            self.nav[self.editor].setEnabled(True)
+            self.show_page(self.editor)
+
+    def measure(self, edits: int | None = None, active: float | None = None) -> None:
         """Reuse the live measure schema in a project-specific dialog."""
         dialog = QDialog(self)
         dialog.setWindowTitle(tr.MEASURE)
@@ -233,6 +277,10 @@ class Window(QMainWindow):
         form.layout().setRowVisible(0, False)
         if self.review.candidate:
             form.fields["candidate"].setText(self.review.candidate.id)
+        if edits is not None:
+            form.fields["edits"].setText(str(edits))
+        if active is not None:
+            form.fields["active_min"].setText(f"{active:g}")
         layout.addWidget(form)
         error = label("", "alert")
         layout.addWidget(error)
@@ -274,6 +322,7 @@ class Window(QMainWindow):
         self.last_line = ""
         self.review.player.pause()
         self.results.player.pause()
+        self.editor.player.pause()
         self.pages.setEnabled(False)
         for tab in self.nav.values():
             tab.setDisabled(True)
@@ -321,9 +370,14 @@ class Window(QMainWindow):
             return
         args = self.job.args
         command = args[0]
+        editing = self.pages.currentWidget() is self.editor
+        if not code and command == "edit" and editing:
+            self.editor.edits += bool(self.data.get("changed"))
+        if code and command == "review":
+            self.pending_edit = False
         if not code and self.queue:
             next_args = self.queue.pop(0)
-            if next_args[-1] == "--revision":
+            if next_args[-1] in ("--revision", "--expect-revision"):
                 next_args.append(str(self.data["revision"]))
             self.launch(next_args)
             return
@@ -332,6 +386,10 @@ class Window(QMainWindow):
         self.nav[self.tools].setEnabled(True)
         self.nav[self.review].setEnabled(hasattr(self.review, "folder"))
         self.nav[self.results].setEnabled(bool(self.results.paths))
+        self.nav[self.editor].setEnabled(
+            self.editor.folder is not None
+            and self.editor.folder == getattr(self.review, "folder", None)
+        )
         self.cancel.setEnabled(False)
         self.progress.setRange(0, 100)
         self.progress.setValue(0 if code else 100)
@@ -360,6 +418,10 @@ class Window(QMainWindow):
             ):
                 # A completed selection or full proof can invalidate an earlier approval.
                 self.open_project(Path(args[1]))
+            if editing and command in ("edit", "approve", "proof", "export"):
+                # A failed quick proof still follows a saved correction.
+                if self.open_project(Path(args[1]), show=False):
+                    self.editor.reload()
             if command != "auto" or not self.paths:
                 return
         if command == "init":
@@ -373,15 +435,28 @@ class Window(QMainWindow):
             "approve",
             "export",
             "transcribe",
+            "edit",
         ):
-            if not self.open_project(Path(args[1]), self.data.get("reasons")):
+            if not self.open_project(
+                Path(args[1]), self.data.get("reasons"), show=not editing
+            ):
                 return
+            player = self.editor.player if editing else self.review.player
+            if editing:
+                self.editor.reload()
             if command in ("proof", "approve") and self.paths:
-                self.review.player.load(self.paths[-1])
+                player.load(self.paths[-1])
+            if command == "review" and self.pending_edit:
+                self.pending_edit = False
+                self.open_editor()
         if command in ("auto", "export") and self.paths:
             self.results.open(self.paths)
             self.nav[self.results].setEnabled(True)
             self.show_page(self.results)
+            if command == "export" and editing:
+                # Ask for the pilot measurement right after an edited export.
+                edits, active = self.editor.edits, self.editor.minutes()
+                QTimer.singleShot(0, lambda: self.measure(edits, active))
 
     def status(self, data: dict) -> None:
         checks = {c["name"]: c["status"] == "ok" for c in data["checks"]}
@@ -412,6 +487,7 @@ class Window(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.closing = True
+        self.editor.player.pause()
         self.review.player.pause()
         self.results.player.pause()
         if self.job.running or self.doctor.running:
