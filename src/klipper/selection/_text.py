@@ -1,4 +1,4 @@
-"""Recognize Turkish topic words and editorial warning phrases."""
+"""Recognize Turkish section boundaries, content and editorial warnings."""
 
 import re
 from collections.abc import Iterator
@@ -6,6 +6,7 @@ from unicodedata import normalize
 
 _WORD = re.compile(r"[^\W\d_]+|\d+")
 _TURKISH_LOWER = str.maketrans("Iİ", "ıi")
+_QUESTION_END = re.compile(r"""[?？][\s"'”’»)\]]*$""")
 _NEGATIVE_WORDS = {
     "değil",
     "değildir",
@@ -38,9 +39,14 @@ _BARE_NEGATIVE = re.compile(
     r"geç|gel|g[ei]t|gör|iç|iste|k[ao]l|koy|kullan|oku|ol|öner|sat|"
     r"söyle|tut|unut|ver|vur|yap|yaz|ye)m[ae]m?"
 )
+_IMPERATIVE = re.compile(
+    r"(?:al|yap|ed|deney|kullan)[ıiuü]n|kalkın|çıkın|açın|kapatın|kısın|bırakın|"
+    r"başvurun|okuyun|dönün|tutun|seçin|bekleyin|dinleyin|izleyin|verin|"
+    r"azaltın|artırın|koruyun|kaçının|unutmayın|kullanmayın|içmeyin"
+)
 _ADVICE = re.compile(
     r".+m[ae]l[ıi](?:s[ıi]n(?:[ıi]z)?|y[ıi][mz]|lar|ler)?"
-    r"|önerim|tavsiyem|öneririm|(?:al|yap|ed|deney|kullan)[ıiuü]n"
+    r"|önerim|tavsiyem|öneririm"
 )
 _CONTEXT_CUE = re.compile(r"^(?:evet|hayır|çünkü|bu yüzden|o yüzden)\b")
 _TITLES = {"bey", "hanım", "bay", "bayan", "dr", "prof", "dr.", "prof."}
@@ -54,6 +60,47 @@ _CONNECTOR = re.compile(
 _CONCLUSION = re.compile(
     r"^(?:sonuç olarak|sonuçta|özetle|kısacası|dolayısıyla|bu nedenle|bu yüzden|netice itibarıyla)\b"
 )
+_SECTION_START = re.compile(
+    r"^(?:ilk olarak|son olarak|bir de şunu|peki|gelelim|özetleyelim|özetle|"
+    r"(?:birinci|ikinci|üçüncü|dördüncü|beşinci)(?: önemli)? (?:nokta|kural|adım)|"
+    r"bugünkü konumuz|konumuz|bugün (?:size|sizlere)|şimdi sıra|önce şunu)\b"
+)
+_BOOKEND = re.compile(
+    r"^(?:merhaba|selamlar|hoş geldiniz|sağlıklı günler|iyi günler|"
+    r"hoşça kalın|görüşmek üzere|izlediğiniz için teşekkür)\b"
+)
+_CONTENT = re.compile(
+    r"\b(?:\d+|çünkü|yani|bu yüzden|bu nedenle|dolayısıyla|"
+    r"(?:bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yarım) "
+    r"(?:saniye|dakika|saat|gün|hafta|ay|yıl|gram|kilogram|litre|metre))\b"
+)
+
+
+def is_question(text: str) -> bool:
+    """Recognize a final question mark even inside quotes or brackets."""
+    return bool(_QUESTION_END.search(text))
+
+
+def starts_section(words: tuple[str, ...]) -> bool:
+    """Recognize explicit transitions and topic introductions."""
+    return bool(_SECTION_START.match(" ".join(words)))
+
+
+def is_bookend(words: tuple[str, ...]) -> bool:
+    """Recognize greetings and sign-offs at a clip boundary."""
+    return bool(_BOOKEND.match(" ".join(words)))
+
+
+def _is_imperative(word: str, final: bool) -> bool:
+    """Avoid treating the postposition 'için' or the season 'yazın' as advice."""
+    return bool(_IMPERATIVE.fullmatch(word)) or (final and word in {"için", "yazın"})
+
+
+def is_informative(words: tuple[str, ...]) -> bool:
+    """Count each sentence at most once, regardless of the number of cues."""
+    return bool(_CONTENT.search(" ".join(words))) or any(
+        _is_imperative(word, i == len(words) - 1) for i, word in enumerate(words)
+    )
 
 
 def starts_with_connector(text: str) -> bool:
@@ -119,5 +166,5 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
             or (not nominal and _BARE_NEGATIVE.fullmatch(word))
         ):
             yield "olumsuzluk", match[0]
-        if _ADVICE.fullmatch(word):
+        if _ADVICE.fullmatch(word) or _is_imperative(word, index == len(words) - 1):
             yield "tavsiye", match[0]

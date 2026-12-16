@@ -74,12 +74,15 @@ Tekrar döngüleri, bilinen kalıplar ve İngilizce görünen cümleler adaylard
 
 ```text
 Aday  Zaman                         Puan  Uyarılar     Çıktı
-1     00:00:12.000–00:00:58.000     14    olumsuzluk×1  c1.mp4
+1     00:00:12.000–00:00:58.000      6    olumsuzluk×1  c1.mp4
 ```
 
 - **Aday**: önerilen klibin sırası. En iyi öneri 1'dir.
 - **Zaman**: klibin kaydın neresinde olduğu (saat:dakika:saniye).
 - **Puan**: önerinin kural tabanlı puanı. Yüksek olan daha iyi bir aday demektir; kesin kalite ölçüsü değildir.
+  - `Konu eşleşmesi +3`, `Bölüm başlangıcı +2`, `Bölüm sonu +1`, `Selamlama veya kapanış -1`
+  - **Bilgi yoğunluğu** (“20 dakika”, “ekranı kapatın”, “çünkü”) · 1/5 (%20) → +1 · 2/5 (%40) → +2 · 5/5 (%100) → +2
+  - **Uyarılar** · `Tavsiye (kalkın) +0`, `Olumsuzluk (değil) +0`, `Soru eksik (Neden?) +0`, `Kişi veya kurum adı (Ayşe Hanım) +0`
 - **Uyarılar**: izlerken dikkat etmeniz gereken noktalar:
   - *Olumsuzluk*: cümlede "değil", "yok", "hayır" gibi bir olumsuzluk var. Klip bağlamdan kopunca anlam tersine dönebilir.
   - *Tavsiye*: konuşmacı bir öneri veriyor ("şunu yapın"). Tavsiye olarak paylaşılması sorumluluk doğurabilir.

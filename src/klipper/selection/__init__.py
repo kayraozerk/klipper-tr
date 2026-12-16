@@ -1,6 +1,5 @@
 """Rank complete transcript windows for editorial review."""
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from unicodedata import normalize
@@ -10,8 +9,12 @@ from klipper.domain import Annotation, Candidate, CandidateFlag, Range, Transcri
 
 from ._text import (
     context_flags,
+    is_bookend,
+    is_informative,
+    is_question,
     opening_context_cue,
     signals_conclusion,
+    starts_section,
     starts_with_connector,
     tokens,
 )
@@ -19,7 +22,6 @@ from ._text import (
 _MIN_DURATION_MS = 30_000
 _MAX_DURATION_MS = 60_000
 _MAX_CANDIDATES = 3
-_QUESTION_END = re.compile(r"""[?？][\s"'”’»)\]]*$""")
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,11 @@ class _Line:
     topic: bool
     speaker: str | None
     flags: tuple[tuple[str, str], ...]
+    question: bool
+    section_start: bool
+    conclusion: bool
+    bookend: bool
+    informative: bool
 
 
 @dataclass(frozen=True)
@@ -61,19 +68,18 @@ class _Window:
 
 def _exchanges(lines: list[_Line], complete: list[bool]) -> dict[int, _Exchange]:
     """Map question groups and their answers to an exchange."""
-    questions = [bool(_QUESTION_END.search(line.text)) for line in lines]
     exchanges: dict[int, _Exchange] = {}
     index = 0
     while index < len(lines):
-        if not questions[index]:
+        if not lines[index].question:
             index += 1
             continue
         start = index
-        while index < len(lines) and questions[index]:
+        while index < len(lines) and lines[index].question:
             index += 1
         answer_start = index
         speaker = None
-        while index < len(lines) and not questions[index]:
+        while index < len(lines) and not lines[index].question:
             next_speaker = lines[index].speaker
             if speaker and next_speaker and speaker != next_speaker:
                 break
@@ -122,6 +128,18 @@ def _score_window(
         components.append((1, "Temiz başlangıç"))
     if clean_end:
         components.append((1, "Temiz bitiş"))
+    if lines[first].section_start:
+        components.append((2, "Bölüm başlangıcı"))
+    if lines[stop - 1].conclusion or (
+        stop < len(lines) and (lines[stop].section_start or lines[stop].bookend)
+    ):
+        components.append((1, "Bölüm sonu"))
+    if lines[first].bookend or lines[stop - 1].bookend:
+        components.append((-1, "Selamlama veya kapanış"))
+
+    density = sum(line.informative for line in window_lines) / len(window_lines)
+    if density >= 0.2:
+        components.append((2 if density >= 0.4 else 1, "Bilgi yoğunluğu"))
 
     flags = [
         ("soru_eksik", lines[exchange.question_start].text)
@@ -142,11 +160,8 @@ def _score_window(
     matches: dict[str, list[str]] = {}
     for kind, match in flags:
         matches.setdefault(kind, []).append(match)
-    for index, (kind, expressions) in enumerate(matches.items()):
-        penalty = -2 if index < 2 else 0
-        components.append(
-            (penalty, f"{warning_labels[kind]} ({', '.join(expressions)})")
-        )
+    for kind, expressions in matches.items():
+        components.append((0, f"{warning_labels[kind]} ({', '.join(expressions)})"))
     return _Window(
         first,
         stop,
@@ -160,12 +175,37 @@ def _score_window(
 
 
 def _is_duplicate(window: _Window, other: _Window) -> bool:
+    if window.first < other.stop and other.first < window.stop:
+        return True
     overlap = min(window.end_ms, other.end_ms) - max(window.start_ms, other.start_ms)
     shorter = min(window.end_ms - window.start_ms, other.end_ms - other.start_ms)
-    if overlap * 2 > shorter:
+    if overlap * 100 > 15 * shorter:
         return True
     union = window.words | other.words
     return bool(union) and 5 * len(window.words & other.words) >= 4 * len(union)
+
+
+def _rank(windows: list[_Window]) -> list[_Window]:
+    """Break score ties by the gap to the nearest selected clip, then time."""
+    selected: list[_Window] = []
+
+    def priority(window: _Window) -> tuple[int, int, int, int]:
+        gap = min(
+            (
+                max(window.start_ms - other.end_ms, other.start_ms - window.end_ms)
+                for other in selected
+            ),
+            default=0,
+        )
+        return (-window.score, -gap, window.start_ms, window.end_ms)
+
+    while windows:
+        best = min(windows, key=priority)
+        selected.append(best)
+        if len(selected) == _MAX_CANDIDATES:
+            break
+        windows = [window for window in windows if not _is_duplicate(window, best)]
+    return selected
 
 
 def _lines(
@@ -183,6 +223,7 @@ def _lines(
             text = annotation.corrected_text
         text = normalize("NFC", text).strip()
         words = tokens(text)
+        question = is_question(text)
         labels = {tokens(topic) for topic in annotation.topics} if annotation else set()
         speaker = (
             annotation.speaker
@@ -191,11 +232,16 @@ def _lines(
         )
         lines.append(
             _Line(
-                text,
-                words,
-                bool(labels & topic_words) or _contains_topic(words, topic_words),
-                speaker,
-                tuple(context_flags(text)),
+                text=text,
+                words=words,
+                topic=bool(labels & topic_words) or _contains_topic(words, topic_words),
+                speaker=speaker,
+                flags=tuple(context_flags(text)),
+                question=question,
+                section_start=question or starts_section(words),
+                conclusion=signals_conclusion(text),
+                bookend=is_bookend(words),
+                informative=is_informative(words),
             )
         )
     return lines
@@ -243,7 +289,8 @@ def select_candidates(
     """Choose up to three whole-sentence clips on the source timeline.
 
     Question punctuation and known speaker changes delimit exchanges. Long
-    answers allow excerpts bounded by complete sentences. Topic phrases match corrected text or editorial topic labels.
+    answers allow excerpts bounded by complete sentences. Topic phrases
+    match corrected text or editorial topic labels. Warnings are informational.
     """
     sentences = transcript.sentences
     if not sentences:
@@ -313,7 +360,7 @@ def select_candidates(
                 stop == len(sentences) or end_ms <= sentences[stop].range.start_ms
             )
             if exchange in long_answers:
-                clean_end = stop == exchange.end or signals_conclusion(lines[last].text)
+                clean_end = stop == exchange.end or lines[last].conclusion
             windows.append(
                 _score_window(
                     lines,
@@ -340,13 +387,6 @@ def select_candidates(
         )
         return SelectionResult([], reasons)
 
-    windows.sort(key=lambda window: (-window.score, window.start_ms, window.end_ms))
-    selected: list[_Window] = []
-    for window in windows:
-        if not any(_is_duplicate(window, other) for other in selected):
-            selected.append(window)
-            if len(selected) == _MAX_CANDIDATES:
-                break
     candidates = [
         Candidate(
             id=str(
@@ -367,6 +407,6 @@ def select_candidates(
             ],
             origin="öneri",
         )
-        for window in selected
+        for window in _rank(windows)
     ]
     return SelectionResult(candidates, [])
