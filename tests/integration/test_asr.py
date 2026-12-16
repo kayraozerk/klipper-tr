@@ -34,6 +34,9 @@ class FakeAdapter:
         self.responses = iter(responses)
         self.prompts: list[str] = []
 
+    def detect_language(self, wav: Path) -> tuple[str, float]:
+        return "tr", 0.99
+
     def recognize(
         self, wav: Path, *, language: str, initial_prompt: str
     ) -> list[Token]:
@@ -80,6 +83,7 @@ def test_resume_and_boundaries(folder: Path, monkeypatch: pytest.MonkeyPatch) ->
         assert track == 1 and source == folder / "synthetic.mp4"
         calls.append((window.start_ms, window.end_ms))
 
+    monkeypatch.setattr(asr, "_check_language", lambda *args: None)
     monkeypatch.setattr(asr, "_extract", extract)
     first = FakeAdapter([token(299000, 299500, "Bugün"), token(299800, 300100, "İpek")])
     with pytest.raises(asr.Cancelled):
@@ -172,6 +176,12 @@ def test_cli_snapshot_and_audio(
     def decode(wav: str, **options: object) -> dict:
         calls.append(options)
         assert options["path_or_hf_repo"] == str(snapshot)
+        assert options["task"] == "transcribe"
+        assert options["condition_on_previous_text"] is False
+        assert options["compression_ratio_threshold"] == 2.4
+        assert options["logprob_threshold"] == -1.0
+        assert options["no_speech_threshold"] == 0.6
+        assert options["hallucination_silence_threshold"] == 2.0
         assert options["language"] == "tr" and options["word_timestamps"] is True
         with wave.open(wav) as audio:
             assert audio.getframerate() == 16000
@@ -183,6 +193,7 @@ def test_cli_snapshot_and_audio(
         }
 
     monkeypatch.setitem(sys.modules, "mlx_whisper", SimpleNamespace(transcribe=decode))
+    monkeypatch.setattr(MLXWhisper, "detect_language", lambda self, wav: ("tr", 0.95))
     monkeypatch.setattr(
         sys, "argv", ["klipper", "transcribe", str(folder), "--json-progress"]
     )
@@ -206,7 +217,7 @@ def test_real_mlx(folder: Path, sample_video: Path) -> None:
     project = store.open_project(folder)
     project.source.path = str(sample_video)
     store.save_project(folder, project)
-    doc = asr.transcribe(folder, MLXWhisper())
+    doc = asr.transcribe(folder, MLXWhisper(), allow_language_mismatch=True)
     assert doc.model_id == adapters.DEFAULT_MODEL
     assert store.load_transcript(folder) == doc
 
@@ -307,6 +318,7 @@ def test_force_dictionary(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None
     names = home / "names.txt"
     names.write_text("İpek\nOrtak\n")
     (folder / "names.txt").write_text("Ortak\nProje\n")
+    monkeypatch.setattr(asr, "_check_language", lambda *args: None)
     monkeypatch.setattr(asr, "_extract", lambda *args: None)
     fake = FakeAdapter([token(0, 100, "Old.")], [token(0, 120, "New.")])
     monkeypatch.setattr(asr, "MLXWhisper", lambda: fake)
@@ -335,6 +347,7 @@ def test_force_dictionary(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None
 def test_force_failure_keeps_project(
     folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(asr, "_check_language", lambda *args: None)
     monkeypatch.setattr(asr, "_extract", lambda *args: None)
     old = asr.transcribe(folder, FakeAdapter([token(0, 100, "Old.")]))
     project = store.open_project(folder)
@@ -362,3 +375,76 @@ def test_user_dictionary_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) 
     assert asr._user_home() == tmp_path / "xdg/klipper"
     monkeypatch.delenv("XDG_CONFIG_HOME")
     assert asr._user_home() == tmp_path / ".config/klipper"
+
+
+def test_language_gate_skips_leading_silence_and_keeps_cache_identity(
+    folder: Path, sample_video: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project = store.open_project(folder)
+    project.source.path = str(sample_video)
+    store.save_project(folder, project)
+    adapter = FakeAdapter([token(2000, 2150, "Ses.")])
+    probability = 0.5
+
+    def detect(wav: Path) -> tuple[str, float]:
+        with wave.open(str(wav)) as audio:
+            # The first beep starts at 2 s, and the project ends at 4 s.
+            assert audio.getnframes() / audio.getframerate() == pytest.approx(
+                2, abs=0.15
+            )
+            assert max(array("h", audio.readframes(3200))) > 1000
+        return "en", probability
+
+    monkeypatch.setattr(adapter, "detect_language", detect)
+    with pytest.raises(ValueError, match="algılanan: en, %50"):
+        asr.transcribe(folder, adapter)
+    assert not adapter.prompts and not (folder / "cache").exists()
+    probability = 0.49
+    doc = asr.transcribe(folder, adapter)
+    assert doc == asr.transcribe(folder, adapter, allow_language_mismatch=True)
+    assert len(adapter.prompts) == 1
+
+
+def test_mlx_detection_and_adapter_cache_version(
+    folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Exercise MLX integration without importing the optional native package."""
+    model = SimpleNamespace(
+        is_multilingual=True,
+        dims=SimpleNamespace(n_mels=128),
+        detect_language=lambda mel: (None, {"tr": 0.07, "en": 0.93}),
+    )
+
+    def load(path: str, dtype: str) -> object:
+        assert path == str(folder) and dtype == "fp16"
+        return model
+
+    core = SimpleNamespace(float16="fp16")
+    monkeypatch.setitem(sys.modules, "mlx", SimpleNamespace(core=core))
+    monkeypatch.setitem(sys.modules, "mlx.core", core)
+    monkeypatch.setitem(sys.modules, "mlx_whisper", SimpleNamespace())
+    monkeypatch.setitem(
+        sys.modules,
+        "mlx_whisper.transcribe",
+        SimpleNamespace(ModelHolder=SimpleNamespace(get_model=load)),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "mlx_whisper.audio",
+        SimpleNamespace(
+            N_FRAMES=3000,
+            N_SAMPLES=480000,
+            log_mel_spectrogram=lambda wav, n_mels, padding: object(),
+            pad_or_trim=lambda mel, size, axis: SimpleNamespace(
+                astype=lambda dtype: mel
+            ),
+        ),
+    )
+    monkeypatch.setattr(adapters, "_snapshot", lambda name: (folder, FakeAdapter.model))
+    monkeypatch.setattr(adapters, "version", lambda name: "fixture")
+    adapter = MLXWhisper()
+    assert adapter.detect_language(folder / "input.wav") == ("en", 0.93)
+    project = store.open_project(folder)
+    key = asr.cache_key(project, adapter, "tr", "")
+    adapter.adapter_version = "mlx-whisper/1"
+    assert key != asr.cache_key(project, adapter, "tr", "")

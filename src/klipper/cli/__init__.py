@@ -70,6 +70,7 @@ def main() -> int:
         "transcribe", help="Transcribe a local project offline"
     )
     transcribe_parser.add_argument("project", type=Path)
+    session.language_option(transcribe_parser)
     transcribe_parser.add_argument(
         "--force",
         action="store_true",
@@ -137,7 +138,12 @@ def main() -> int:
                 print(f"Core {event.completed}/{event.total}{suffix}", flush=True)
 
         try:
-            transcribe(args.project, progress=report, force=args.force)
+            transcribe(
+                args.project,
+                progress=report,
+                force=args.force,
+                allow_language_mismatch=args.allow_language_mismatch,
+            )
         except KeyboardInterrupt:
             print("Interrupted. Run the same command to resume.", file=sys.stderr)
             return 130

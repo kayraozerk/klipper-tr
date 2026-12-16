@@ -1,6 +1,7 @@
 """System FFmpeg integration for Klipper."""
 
 from ._probe import (
+    AudioTrack,
     InvalidMediaError,
     MediaFileNotFoundError,
     MediaInfo,
@@ -13,6 +14,7 @@ from ._tools import MediaError, MediaToolError, find_tool, tool_version
 from .doctor import CheckResult
 
 __all__ = [
+    "AudioTrack",
     "CheckResult",
     "InvalidMediaError",
     "MediaError",

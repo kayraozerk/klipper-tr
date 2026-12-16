@@ -8,8 +8,14 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Keep each recording's exports (`c1` through `c3` with MP4, SRT and JSON files) in its own folder, with working files under `.klipper/`. The checkout defaults to `çıktılar/`; installed copies fall back to `~/Movies/Klipper`. Override the root with `KLIPPER_OUTPUT_DIR` or `--out`.
-- Resume the same recording's project by default. Use `--fresh` to create a numbered sibling folder and keep previous runs.
+- Resume a project when the recording, section and audio track match. Use `--fresh` to create a numbered sibling folder and keep previous runs.
 - Reuse projects from a previous `projeler/` directory when the same output root is selected.
+
+### Fixed
+
+- `init` and `auto` prefer Turkish audio, list available tracks and accept a zero-based `--audio-track N`. The same track and language controls are available in `bench`.
+- `auto` and `transcribe` stop when Whisper detects a different language with at least 50% confidence. Use `--allow-language-mismatch` to skip this check.
+- Whisper now transcribes without carrying previous text across windows and ignores old decode caches. Selection excludes repetition loops, common Whisper boilerplate and likely English sentences. `auto` stops before export if more than 30% of sentences are unreliable.
 
 ## [0.3.0] - 2026-12-16
 

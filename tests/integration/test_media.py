@@ -5,6 +5,7 @@ from typing import Literal
 import pytest
 
 from klipper.media import (
+    AudioTrack,
     InvalidMediaError,
     MediaInfo,
     MissingAudioError,
@@ -23,7 +24,7 @@ def test_probe_sample(sample_video: Path) -> None:
         height=1080,
         rotation=0,
         video_stream_indices=(0,),
-        audio_stream_indices=(1,),
+        audio_tracks=(AudioTrack(1, "und", "SoundHandler", 1, True, False),),
         fps=12,
         variable_frame_rate=False,
     )

@@ -24,6 +24,7 @@ from klipper.domain import (
 )
 from klipper.media import (
     MediaError,
+    MediaInfo,
     MissingAudioError,
     SilentAudioError,
     check_audio,
@@ -41,9 +42,14 @@ def initialize(
     section: Range | None = None,
     output_dir: Path | None = None,
     fresh: bool = False,
-) -> Path:
-    """Resume or create a project inside its recording's output folder."""
+    info: MediaInfo | None = None,
+    audio_index: int | None = None,
+) -> tuple[Path, bool]:
+    """Return the project folder and whether a previous project was resumed."""
     video = video.expanduser().absolute()
+    info = info or probe(video)
+    if audio_index is None:
+        audio_index = info.audio_index
     root = output_root(output_dir)
     fingerprint = digest(video)
     name = video_name(video)
@@ -54,18 +60,26 @@ def initialize(
                 root.iterdir(), key=lambda path: (path.name != name, path.name)
             )
             folder = _find_project(
-                (path / PROJECT_FOLDER for path in directories), fingerprint, section
+                (path / PROJECT_FOLDER for path in directories),
+                fingerprint,
+                section,
+                audio_index,
             )
             if folder is not None:
-                return folder
+                return folder, True
             old_root = root / "projeler"
             if old_root.is_dir():
-                legacy = _find_project(sorted(old_root.iterdir()), fingerprint, section)
+                legacy = _find_project(
+                    sorted(old_root.iterdir()), fingerprint, section, audio_index
+                )
         with TemporaryDirectory(prefix=".project-", dir=root) as staging:
             project = Path(staging) / PROJECT_FOLDER
             if legacy is None:
                 store.save_project(
-                    project, _new_project(video, permission, fingerprint, section)
+                    project,
+                    _new_project(
+                        video, permission, fingerprint, section, info, audio_index
+                    ),
                 )
             else:
                 with store.file_lock(legacy / ".klipper.lock"):
@@ -82,22 +96,26 @@ def initialize(
             except OSError:
                 destination.rmdir()
                 raise
-            return destination / PROJECT_FOLDER
+            return destination / PROJECT_FOLDER, legacy is not None
 
 
 def _new_project(
-    video: Path, permission: Permission, fingerprint: str, section: Range | None
+    video: Path,
+    permission: Permission,
+    fingerprint: str,
+    section: Range | None,
+    info: MediaInfo,
+    audio_index: int | None,
 ) -> Project:
-    info = probe(video)
     try:
-        check_audio(video, info)
+        check_audio(video, info, audio_index=audio_index)
+    except SilentAudioError as exc:
+        raise ValueError(
+            f"'{video.name}' dosyasında seçilen ses izi tamamen sessiz. Sesi duyulan bir iz seçin."
+        ) from exc
     except MissingAudioError as exc:
         raise ValueError(
             f"'{video.name}' dosyasında ses izi yok. Sesli bir video seçin."
-        ) from exc
-    except SilentAudioError as exc:
-        raise ValueError(
-            f"'{video.name}' dosyasındaki ses tamamen sessiz. Sesi duyulan bir video seçin."
         ) from exc
     return Project(
         schema_version=SCHEMA_VERSION,
@@ -110,7 +128,7 @@ def _new_project(
             height=info.height,
             rotation_deg=info.rotation,
             video_index=info.video_stream_indices[0],
-            audio_index=info.audio_index,
+            audio_index=audio_index,
             section=section or Range(start_ms=0, end_ms=info.duration_ms),
         ),
         permission=permission,
@@ -118,7 +136,10 @@ def _new_project(
 
 
 def _find_project(
-    folders: Iterable[Path], fingerprint: str, section: Range | None
+    folders: Iterable[Path],
+    fingerprint: str,
+    section: Range | None,
+    audio_index: int | None,
 ) -> Path | None:
     for folder in folders:
         try:
@@ -126,7 +147,11 @@ def _find_project(
         except (OSError, ValueError, RuntimeError):
             continue
         expected = section or Range(start_ms=0, end_ms=project.source.duration_ms)
-        if project.source_sha256 == fingerprint and project.source.section == expected:
+        if (
+            project.source_sha256 == fingerprint
+            and project.source.section == expected
+            and project.source.audio_index == audio_index
+        ):
             return folder
     return None
 

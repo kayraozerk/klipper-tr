@@ -2,6 +2,7 @@
 
 import os
 import sys
+import wave
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -11,7 +12,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from klipper import store
 from klipper.domain import Project, Range, Transcript
-from klipper.media import MediaError, find_tool
+from klipper.media import MediaError, find_tool, probe
 from klipper.media._tools import run_tool
 
 from .adapters import Adapter, MLXWhisper, Token, digest, offline
@@ -33,7 +34,18 @@ class Cancelled(Exception):
     """The caller requested a stop between cores."""
 
 
-def _extract(source: Path, track: int, window: Range, wav: Path) -> None:
+def _extract(
+    source: Path, track: int, window: Range, wav: Path, *, language_sample: bool = False
+) -> None:
+    """Trim leading silence only for detection, preserving the recognition clock."""
+    duration = f"{(window.end_ms - window.start_ms) / 1000:.3f}"
+    filters = "aresample=async=1:first_pts=0"
+    if language_sample:
+        filters += (
+            f",atrim=duration={duration},silenceremove=start_periods=1:"
+            "start_duration=0.1:start_silence=0.1:start_threshold=-50dB,asetpts=N/SR/TB"
+        )
+        duration = "30"
     result = run_tool(
         find_tool("ffmpeg"),
         [
@@ -46,12 +58,12 @@ def _extract(source: Path, track: int, window: Range, wav: Path) -> None:
             "-i",
             str(source.absolute()),
             "-t",
-            f"{(window.end_ms - window.start_ms) / 1000:.3f}",
+            duration,
             "-map",
             f"0:{track}",
             "-vn",
             "-af",
-            "aresample=async=1:first_pts=0",
+            filters,
             "-ac",
             "1",
             "-ar",
@@ -63,6 +75,22 @@ def _extract(source: Path, track: int, window: Range, wav: Path) -> None:
     )
     if result.returncode:
         raise MediaError(f"Audio extraction failed: {result.stderr.strip()}")
+
+
+def _check_language(source: Path, track: int, section: Range, adapter: Adapter) -> None:
+    """Check the first audible portion of the selected section before decoding."""
+    with TemporaryDirectory() as temp:
+        wav = Path(temp) / "language.wav"
+        _extract(source, track, section, wav, language_sample=True)
+        with wave.open(str(wav)) as sample:
+            if not sample.getnframes():
+                return
+        language, probability = adapter.detect_language(wav)
+    if language != "tr" and probability >= 0.5:
+        raise ValueError(
+            f"Bu ses izi Türkçe görünmüyor (algılanan: {language}, %{probability * 100:.0f}). "
+            f"Doğru izi seçin: --audio-track N. {probe(source).audio_summary(track)}"
+        )
 
 
 def _user_home() -> Path:
@@ -129,6 +157,7 @@ def transcribe(
     *,
     language: str = "tr",
     force: bool = False,
+    allow_language_mismatch: bool = False,
     progress: Callable[[Progress], None] | None = None,
     cancelled: Callable[[], bool] | None = None,
 ) -> Transcript:
@@ -140,6 +169,13 @@ def transcribe(
         raise MediaError("The project has no selected audio stream.")
     if adapter is None:
         adapter = MLXWhisper()
+    if cancelled and cancelled():
+        raise Cancelled()
+    # An earlier override must not silently exempt the next run, even on a cache hit.
+    if not allow_language_mismatch:
+        _check_language(
+            folder / project.source.path, track, project.source.section, adapter
+        )
     prompt = _prompt(folder)
     key = cache_key(project, adapter, language, prompt)
     parts = list(windows(project.source.section))

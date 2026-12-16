@@ -81,6 +81,11 @@ class Sentence(_Model):
     complete: bool
     flags: list[str]
 
+    @property
+    def unreliable(self) -> bool:
+        """Read optional reason suffixes without changing schema v1 string flags."""
+        return any(flag.partition(":")[0] == "unreliable" for flag in self.flags)
+
 
 def _unique_ids(ids: list[str], field: str) -> set[str]:
     unique = set(ids)
