@@ -629,8 +629,11 @@ def test_root_lock_waits_then_explains(tmp_path: Path, monkeypatch) -> None:
     ("results", "fails"),
     [
         ([("en", 0.9), ("tr", 0.9), ("tr", 0.8)], False),
-        ([("en", 0.9), ("en", 0.8), ("tr", 0.9)], True),
+        ([("en", 0.9), ("en", 0.8), ("tr", 0.7)], True),
         ([("en", 0.4), ("en", 0.3), ("tr", 0.9)], False),
+        ([("en", 0.49), ("en", 0.51), ("tr", 0.99)], False),
+        ([("en", 0.49), ("en", 0.51), ("tr", 0.6)], False),
+        ([("en", 0.9), ("en", 0.7), ("tr", 0.6)], True),
     ],
 )
 def test_language_samples_use_majority(
@@ -650,7 +653,7 @@ def test_language_samples_use_majority(
         asr._check_language(*args)
 
 
-def test_language_failure_removes_empty_project_folder(
+def test_language_failure_keeps_project_and_reuses_it_for_the_right_track(
     recording: Path,
     mock_model: list[Token],
     tmp_path: Path,
@@ -664,7 +667,32 @@ def test_language_failure_removes_empty_project_folder(
         asr.MLXWhisper, "detect_language", lambda self, wav: ("en", 0.95)
     )
     assert run_cli("auto", str(source), "--out", str(out)) == 1
-    assert not (out / "video").exists() and not (out / "video (2)").exists()
+    folder = out / "video" / ".klipper"
+    assert store.open_project(folder).exports == []
+    project_id = store.open_project(folder).project_id
+    assert (
+        run_cli("auto", str(source), "--out", str(out), "--allow-language-mismatch")
+        == 0
+    )
+    assert store.open_project(folder).project_id == project_id
+    assert not (out / "video (2)").exists()
+
+
+def test_untranscribed_project_switches_audio_track(
+    recording: Path, tmp_path: Path
+) -> None:
+    from klipper.application import session
+    from klipper.domain import Permission
+
+    permission = Permission(use=True, demo=False)
+    first, _ = session.initialize(recording, permission, output_dir=tmp_path)
+    info = probe(recording)
+    other = info.audio_index + 1 if info.audio_index is not None else 1
+    second, resumed = session.initialize(
+        recording, permission, output_dir=tmp_path, audio_index=other
+    )
+    assert resumed and second == first
+    assert store.open_project(first).source.audio_index == other
 
 
 def test_auto_explains_old_transcript_settings(
@@ -689,11 +717,14 @@ def test_auto_explains_old_transcript_settings(
     capsys.readouterr()
     monkeypatch.setattr(asr.MLXWhisper, "adapter_version", "fixture-old")
 
-    def no_language(*args: object) -> None:
-        raise AssertionError("language detection must not run first")
+    def no_model(*args: object) -> None:
+        raise AssertionError("the model must not be touched")
 
-    monkeypatch.setattr(asr, "_check_language", no_language)
+    monkeypatch.setattr(asr.MLXWhisper, "__init__", no_model)
+    monkeypatch.setattr(asr, "_check_language", no_model)
     assert run_cli("auto", str(source), "--out", str(out)) == 1
+    captured = capsys.readouterr()
     assert "eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh" in (
-        capsys.readouterr().err
+        captured.err
     )
+    assert "devam ediliyor" not in captured.out

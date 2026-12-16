@@ -19,7 +19,8 @@ def _is_checkout(directory: Path) -> bool:
         data = tomllib.loads((directory / "pyproject.toml").read_text("utf-8"))
     except (OSError, ValueError):
         return False
-    return data.get("project", {}).get("name") == PROJECT_NAME
+    project = data.get("project")
+    return isinstance(project, dict) and project.get("name") == PROJECT_NAME
 
 
 def output_root(override: Path | None = None) -> Path:

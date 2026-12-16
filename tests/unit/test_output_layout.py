@@ -61,3 +61,11 @@ def test_checkout_requires_project_name(tmp_path: Path, monkeypatch) -> None:
 )
 def test_video_name(stem: str, expected: str) -> None:
     assert layout.video_name(Path(stem + ".mp4")) == expected
+
+
+def test_checkout_tolerates_non_table_project(tmp_path: Path, monkeypatch) -> None:
+    (tmp_path / ".git").touch()
+    (tmp_path / "pyproject.toml").write_text('project = "other"\n')
+    monkeypatch.delenv("KLIPPER_OUTPUT_DIR", raising=False)
+    monkeypatch.setattr(layout, "_CODE_DIRECTORY", tmp_path)
+    assert layout.output_root() == Path.home() / "Movies" / "Klipper"

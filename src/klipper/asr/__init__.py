@@ -5,8 +5,10 @@ import sys
 import wave
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 from pydantic import TypeAdapter, ValidationError
 
@@ -82,21 +84,30 @@ class LanguageMismatchError(ValueError):
 
 
 LANGUAGE_OFFSETS_MS = (0, 30_000, 60_000)
+SLOT_MS = 30_000
+MIN_CONFIDENCE = 0.5
+TURKISH_CONFIDENCE = 0.8
 
 
 def _detect(
     source: Path, track: int, section: Range, adapter: Adapter
 ) -> list[tuple[str, float]]:
-    """Sample a few 30 s windows from the first 90 s of the section."""
+    """Sample three separate 30 s slots from the first 90 s of the section."""
     results = []
     with TemporaryDirectory() as temp:
         for number, offset in enumerate(LANGUAGE_OFFSETS_MS):
             start = section.start_ms + offset
             if number and start >= section.end_ms:
                 break
+            end = max(min(section.end_ms, start + SLOT_MS), start + 1)
             wav = Path(temp) / f"language{number}.wav"
-            window = Range(start_ms=start, end_ms=max(section.end_ms, start + 1))
-            _extract(source, track, window, wav, language_sample=True)
+            _extract(
+                source,
+                track,
+                Range(start_ms=start, end_ms=end),
+                wav,
+                language_sample=True,
+            )
             with wave.open(str(wav)) as sample:
                 if not sample.getnframes():
                     continue
@@ -105,24 +116,48 @@ def _detect(
 
 
 def _check_language(source: Path, track: int, section: Range, adapter: Adapter) -> None:
-    """Stop when the dominant sampled language is confidently not Turkish."""
-    results = _detect(source, track, section, adapter)
-    if not results:
-        return
+    """Stop when confident samples mostly agree on a language other than Turkish."""
     votes: dict[str, list[float]] = {}
-    for language, probability in results:
-        votes.setdefault(language, []).append(probability)
+    for language, probability in _detect(source, track, section, adapter):
+        if probability >= MIN_CONFIDENCE:
+            votes.setdefault(language, []).append(probability)
+    if not votes or max(votes.get("tr", [0.0])) >= TURKISH_CONFIDENCE:
+        return
     language, probabilities = max(
-        votes.items(), key=lambda item: (len(item[1]), max(item[1]))
+        votes.items(), key=lambda item: (len(item[1]), max(item[1]), item[0] == "tr")
     )
-    probability = max(probabilities)
-    if language != "tr" and probability >= 0.5:
+    if language != "tr":
         raise LanguageMismatchError(
-            f"Bu ses izi Türkçe görünmüyor (algılanan: {language}, %{probability * 100:.0f}). "
+            "Bu ses izi Türkçe görünmüyor "
+            f"(algılanan: {language}, %{max(probabilities) * 100:.0f}). "
             "Doğru izi seçin: --audio-track N. Ses izi doğru ve Türkçeyse "
             "--allow-language-mismatch ile devam edebilirsiniz. "
             f"{probe(source).audio_summary(track)}"
         )
+
+
+def stale_transcript(folder: Path, adapter_type: type, *, language: str = "tr") -> bool:
+    """Tell whether the saved transcript predates the current decode settings.
+
+    Computed without loading or hashing the model: the stored model hash stands in
+    for the adapter's, so only the version-like inputs can differ.
+    """
+    existing = store.load_transcript(folder)
+    if existing is None:
+        return False
+    engine = getattr(adapter_type, "engine_version", None)
+    if engine is None:
+        try:
+            engine = version("mlx-whisper")
+        except PackageNotFoundError:
+            engine = existing.engine_version
+    stub = SimpleNamespace(
+        model=SimpleNamespace(sha256=existing.model_sha256),
+        engine_version=engine,
+        adapter_version=adapter_type.adapter_version,
+    )
+    key = cache_key(store.open_project(folder), stub, language, _prompt(folder))  # type: ignore[arg-type]
+    return key != existing.cache_key
 
 
 def _user_home() -> Path:

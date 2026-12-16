@@ -66,6 +66,8 @@ def test_unreliable(text: str, reason: str) -> None:
         "Bir ileri bir geri bir ileri bir geri.",
         "Abone olmayı unutmayın demek bana garip geliyor.",
         "The ve and kelimelerini biliyoruz.",
+        "As vale geldi.",
+        "Ufak, yaramaz it.",
         "He, tamam.",
         "He abi aynen.",
     ],
