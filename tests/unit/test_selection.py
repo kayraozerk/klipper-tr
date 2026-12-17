@@ -267,6 +267,50 @@ def test_duration_cap_never_splits_one_argument(duration: int) -> None:
     assert "s2" in candidate.sentence_ids
 
 
+WATER_ARGUMENT = (
+    "Şimdi suyu neden korumamız gerektiğini anlatalım.",
+    "Su tasarrufu şart, kuraklığa hazırlık çok önemli.",
+    "Çünkü yağış azaldığında barajlarda su birikmiyor.",
+    "Su kaybı azaldığında barajlar daha uzun süre dayanır.",
+    "Bu yüzden şebekede su kaybını önlemek şart.",
+    "Sonuç olarak şehirler su tasarrufu yapmalı.",
+)
+
+
+@pytest.mark.parametrize("sentence_ms", [5_000, 8_000])
+@pytest.mark.parametrize("duration", [180_000, 180_001])
+def test_one_argument_never_becomes_two_clips(duration: int, sentence_ms: int) -> None:
+    # Long sentences leave a cohesion valley before the conclusion; the
+    # conclusion used to open a second clip together with the next remark.
+    entries = [
+        (index * 30_000, (index + 1) * 30_000 if index < 5 else duration, text, True)
+        for index, text in enumerate(WATER_ARGUMENT)
+    ]
+    start = duration + 1_000
+    for index, text in enumerate(
+        (
+            "Bunu yapmak kolay değil.",
+            "Ama yapılması gereken belli.",
+            "Önemli olan başlamak.",
+        )
+    ):
+        begin = start + index * sentence_ms
+        entries.append((begin, begin + sentence_ms - 400, text, True))
+    result = select_candidates(make_transcript(*entries), sensitivity="balanced")
+    water = {f"s{index}" for index in range(len(WATER_ARGUMENT))}
+    clips = [
+        candidate
+        for candidate in [*result.candidates, *result.below_threshold]
+        if water & set(candidate.sentence_ids)
+    ]
+    assert len(clips) == 1
+    (clip,) = clips
+    assert clip in result.candidates
+    assert clip.range.end_ms - clip.range.start_ms <= MAX_CLIP_MS
+    assert {"s1", "s5"} <= set(clip.sentence_ids)
+    assert set(clip.sentence_ids) <= water
+
+
 def test_short_argument_stays_short_without_reason() -> None:
     transcript = argument_talk(TOPICS[:2])
     for candidate in select_candidates(transcript).candidates:

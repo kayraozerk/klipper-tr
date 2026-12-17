@@ -673,9 +673,10 @@ def _auto(args: argparse.Namespace) -> int:
                 raise job.error
             project = session.select_edit(folder, candidate, expected_edit=job.edit)
             done = job.done
+            if done is not None and not _reusable(folder, project, done):
+                # Same source, different render: encode the current edit.
+                done = None
             if done is not None:
-                if not _output_exists(done):
-                    raise ValueError(session.STALE)
                 reused += 1
                 _report(
                     progress,
@@ -721,6 +722,38 @@ def _auto(args: argparse.Namespace) -> int:
     print(f"Çıktı klasörü: {output}")
     print("Klipler otomatik onaylandı; paylaşmadan önce izleyin.")
     return int(bool(failed))
+
+
+SOURCE_CHANGED = (
+    "Kaynak video ilk kontrolden sonra değişti (SHA-256 eşleşmiyor). "
+    "Eski çıktılar kullanılmadı. Değişikliği geri alın veya --fresh ile yeni "
+    "proje başlatın."
+)
+
+
+def _reusable(folder: Path, project: Project, path: Path) -> bool:
+    """Check an earlier output against the source and edit as they are now.
+
+    The plan was made earlier; the source may have changed since. A changed
+    source cannot be rendered under this project and raises a Turkish error.
+    """
+    if application.recipe.digest(folder / project.source.path) != (
+        project.source_sha256
+    ):
+        raise ValueError(SOURCE_CHANGED)
+    if not _output_exists(path):
+        raise ValueError(session.STALE)
+    try:
+        receipt = json.loads(path.with_suffix(".json").read_bytes())
+    except (OSError, ValueError):
+        return False
+    key = application.recipe.prepare(folder, project, verify_source=False).render_key
+    return (
+        isinstance(receipt, dict)
+        and receipt.get("source_sha256") == project.source_sha256
+        and receipt.get("render_key") == key
+        and receipt.get("candidate_id") == project.edit.candidate_id
+    )
 
 
 def _output_exists(path: Path) -> bool:
@@ -935,6 +968,8 @@ def _explain(exc: Exception) -> str:
         return "Diskte yeterli boş alan yok. Yer açıp aynı komutu tekrar çalıştırın."
     if type(exc) is OSError:
         return f"Dosya işlemi başarısız oldu: {exc.strerror or 'bilinmeyen hata'}"
+    if str(exc) == "Source SHA-256 mismatch.":
+        return SOURCE_CHANGED
     return str(exc)
 
 

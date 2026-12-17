@@ -631,7 +631,52 @@ def _topic_segments(ctx: _Context) -> list[tuple[int, int]]:
         else:
             merged.append((first, stop))
         last_first = first
-    return merged
+    return _attach_conclusions(ctx, merged)
+
+
+def _concludes(ctx: _Context, index: int, first: int, rest_stop: int) -> bool:
+    """Whether the sentence at ``index`` concludes the claims in ``first:index``.
+
+    A conclusion that names the subject of the preceding claims belongs to
+    that argument even when a cohesion valley falls right before it (long
+    sentences leave the cohesion blocks with a single sentence each).
+    """
+    line = ctx.lines[index]
+    if not line.closing or line.cue or line.question:
+        return False
+    if ctx.starts[index] - ctx.ends[index - 1] > _CLAIM_GAP_MS:
+        return False
+    own = set(line.stems)
+    claimed = {
+        s for other in ctx.lines[first:index] if other.claim for s in other.stems
+    }
+    back = len(own & claimed)
+    ahead = len(
+        own & {s for other in ctx.lines[index + 1 : rest_stop] for s in other.stems}
+    )
+    return back > 0 and back >= ahead
+
+
+def _attach_conclusions(
+    ctx: _Context, segments: list[tuple[int, int]]
+) -> list[tuple[int, int]]:
+    """Move each boundary past the conclusions of the segment before it.
+
+    Without this, a closing sentence cut off from its thesis would open a
+    second segment and so a second clip for one argument.
+    """
+    adjusted: list[tuple[int, int]] = []
+    for first, stop in segments:
+        if adjusted:
+            previous_first, boundary = adjusted[-1]
+            while boundary < stop and _concludes(ctx, boundary, previous_first, stop):
+                boundary += 1
+            adjusted[-1] = (previous_first, boundary)
+            first = boundary
+            if first == stop:
+                continue
+        adjusted.append((first, stop))
+    return adjusted
 
 
 def _continues_segment(
@@ -687,15 +732,34 @@ def _continues_segment(
     return any(subjects.intersection(line.stems) for line in following if line.closing)
 
 
-def _argument_window(ctx: _Context, first: int, stop: int) -> _Window | None:
-    key = _key(ctx, first, stop)
-    if key is None:
-        return None
-    window = _choose(ctx, first, stop, key)
-    if window is None and ctx.ends[stop - 1] - ctx.starts[first] < MIN_CLIP_MS:
-        # A short point may need nearby sentences to make a usable excerpt.
-        window = _choose(ctx, max(0, first - 4), min(len(ctx.lines), stop + 4), key)
-    return window
+def _argument_windows(ctx: _Context, segments: list[tuple[int, int]]) -> list[_Window]:
+    """Choose at most one window per argument segment.
+
+    A short point may borrow nearby sentences to make a usable excerpt, but
+    never from a segment that has its own clip: that would cut a second clip
+    out of the neighbouring argument.
+    """
+    keys = [_key(ctx, first, stop) for first, stop in segments]
+    windows = [
+        None if key is None else _choose(ctx, first, stop, key)
+        for (first, stop), key in zip(segments, keys, strict=True)
+    ]
+    for index, ((first, stop), key) in enumerate(zip(segments, keys, strict=True)):
+        if windows[index] is not None or key is None:
+            continue
+        if ctx.ends[stop - 1] - ctx.starts[first] >= MIN_CLIP_MS:
+            continue
+        low = max(0, first - 4)
+        high = min(len(ctx.lines), stop + 4)
+        for (other_first, other_stop), other in zip(segments, windows, strict=True):
+            if other is None:
+                continue
+            if other_stop <= first:
+                low = max(low, other_stop)
+            elif other_first >= stop:
+                high = min(high, other_first)
+        windows[index] = _choose(ctx, low, high, key)
+    return [window for window in windows if window is not None]
 
 
 def _duplicate(window: _Window, other: _Window, ctx: _Context) -> bool:
@@ -846,11 +910,7 @@ def select_candidates(
         return result([], ["Dökümde cümle yok."])
     lines = _lines(transcript, annotations, topics)
     ctx = _context(transcript, lines)
-    windows = [
-        window
-        for segment in _topic_segments(ctx)
-        if (window := _argument_window(ctx, *segment)) is not None
-    ]
+    windows = _argument_windows(ctx, _topic_segments(ctx))
 
     problems = []
     unreliable = sum(sentence.unreliable for sentence in sentences)

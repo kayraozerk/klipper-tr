@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from klipper.domain import Candidate, Transcript
+from klipper.domain import Candidate, Range, Sentence, Transcript
 from klipper.selection import MAX_CLIP_MS, SENSITIVITIES, Sensitivity, select_candidates
 
 GOLD = Path(__file__).parents[1] / "fixtures" / "gold" / "demirtas_gelecek_kaygisi.json"
@@ -76,3 +76,65 @@ def test_rule_selector_on_demirtas_development_sample(sensitivity: Sensitivity) 
     assert all(
         c.range.end_ms - c.range.start_ms <= MAX_CLIP_MS for c in result.candidates
     )
+
+
+WATER_ARGUMENT = (
+    "Şimdi suyu neden korumamız gerektiğini anlatalım.",
+    "Su tasarrufu şart, kuraklığa hazırlık çok önemli.",
+    "Çünkü yağış azaldığında barajlarda su birikmiyor.",
+    "Su kaybı azaldığında barajlar daha uzun süre dayanır.",
+    "Bu yüzden şebekede su kaybını önlemek şart.",
+    "Sonuç olarak şehirler su tasarrufu yapmalı.",
+)
+
+
+@pytest.mark.skipif(
+    not TRANSCRIPT or not Path(TRANSCRIPT).is_file(),
+    reason="set KLIPPER_GOLD_DEMIRTAS to the transcript.json",
+)
+@pytest.mark.parametrize("duration", [180_000, 180_001])
+@pytest.mark.parametrize("position", [0, 64, 136, 295, 356])
+def test_inserted_argument_yields_one_clip_in_demirtas(
+    position: int, duration: int
+) -> None:
+    """A six-sentence argument spliced into the talk is never split in two."""
+    transcript = Transcript.model_validate_json(Path(TRANSCRIPT).read_bytes())
+    sentences = list(transcript.sentences)
+    at = sentences[position].range.start_ms
+    inserted = [
+        Sentence(
+            id=f"water{index}",
+            range=Range(
+                start_ms=at + index * 30_000,
+                end_ms=at + ((index + 1) * 30_000 if index < 5 else duration),
+            ),
+            text=text,
+            word_ids=[],
+            complete=True,
+            flags=[],
+        )
+        for index, text in enumerate(WATER_ARGUMENT)
+    ]
+    shift = duration + 2_000
+    later = [
+        s.model_copy(
+            update={
+                "range": Range(
+                    start_ms=s.range.start_ms + shift, end_ms=s.range.end_ms + shift
+                )
+            }
+        )
+        for s in sentences[position:]
+    ]
+    spliced = transcript.model_copy(
+        update={"sentences": [*sentences[:position], *inserted, *later]}
+    )
+    result = select_candidates(spliced, sensitivity="balanced")
+    clips = [
+        c
+        for c in [*result.candidates, *result.below_threshold]
+        if any(i.startswith("water") for i in c.sentence_ids)
+    ]
+    assert len(clips) == 1
+    assert {"water1", "water5"} <= set(clips[0].sentence_ids)
+    assert clips[0].range.end_ms - clips[0].range.start_ms <= MAX_CLIP_MS

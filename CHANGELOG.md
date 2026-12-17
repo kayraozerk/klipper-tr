@@ -32,6 +32,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Readers create the shared lock for older project directories when possible and retry an inconsistent snapshot on read-only storage. Project writes give brief reads time to finish. Recovery syncs visible archives and their parent directories before clearing the pending record. `auto` checks the source before opening a project for recovery.
 - Desktop cancel sends SIGINT and escalates to SIGKILL after 1.5 s. It verifies the live CLI child and its session before signalling the group. If the CLI has exited, it signals only previously recorded members whose process identity and session still match. Cancellation and restart are tested against a 3-second deadline.
 - Lock conflicts (`BlockingIOError`, errno 35 on macOS) are reported in plain Turkish instead of raw "Resource temporarily unavailable" text.
+- One argument never yields two clips: a conclusion sentence cut off by a cohesion valley stays with the argument it concludes, and a short point no longer borrows sentences from a neighbouring argument that has its own clip.
+- Resuming `auto` reuses an earlier output only after checking, at the moment of use, the source SHA-256 and the receipt's source and render key against the current edit. A source changed after planning is reported in Turkish and no output is counted as reused.
 
 ## [1.0.0] - 2026-12-16
 

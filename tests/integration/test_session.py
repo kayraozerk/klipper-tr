@@ -968,3 +968,87 @@ def test_no_argument_auto_exits_zero_without_rendering(
     assert "0 klip üretildi" in report and "argüman bulunamadı" in report
     assert not list(out.glob("*/*.mp4"))
     assert not (out / recording.stem / ".klipper" / "cache" / "proofs").exists()
+
+
+def test_resume_does_not_reuse_outputs_after_the_source_changes(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from klipper.cli import session as cli_session
+
+    mock_model[:] = _argument_words(("uyku", "beslenme", "spor"))
+
+    def fake_render(spec: application.render.RenderSpec, target: Path) -> Path:
+        target.write_bytes(f"proof {spec.range}".encode())
+        return target
+
+    monkeypatch.setattr(application.render, "render", fake_render)
+    source = tmp_path / "kaynak.mp4"
+    shutil.copyfile(recording, source)
+    out = tmp_path / "out"
+    args = ("auto", str(source), "--out", str(out), "--model", "m", "--yes")
+    assert run_cli(*args) == 0
+    capsys.readouterr()
+    folder = out / source.stem / ".klipper"
+    project = store.open_project(folder)
+    video = folder / project.source.path
+    before = {p.name: p.read_bytes() for p in folder.parent.glob("c*.*")}
+
+    # The plan still sees the original source; it changes right after.
+    plan = cli_session._plan_exports
+
+    def change_after_planning(*a, **k):
+        jobs = plan(*a, **k)
+        assert all(job.done is not None for job in jobs)
+        with video.open("ab") as stream:
+            stream.write(b"changed")
+        return jobs
+
+    monkeypatch.setattr(cli_session, "_plan_exports", change_after_planning)
+    assert run_cli(*args) == 1
+    captured = capsys.readouterr()
+    assert "zaten dışa aktarılmış" not in captured.out
+    assert "0 yeni, 0 önceden vardı, 3 başarısız" in captured.out
+    assert cli_session.SOURCE_CHANGED in captured.err
+    assert {p.name: p.read_bytes() for p in folder.parent.glob("c*.*")} == before
+
+
+def test_resume_renders_again_when_the_receipt_key_no_longer_matches(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from klipper.cli import session as cli_session
+
+    mock_model[:] = _argument_words(("uyku", "beslenme", "spor"))
+
+    def fake_render(spec: application.render.RenderSpec, target: Path) -> Path:
+        target.write_bytes(f"proof {spec.range}".encode())
+        return target
+
+    monkeypatch.setattr(application.render, "render", fake_render)
+    out = tmp_path / "out"
+    args = ("auto", str(recording), "--out", str(out), "--model", "m", "--yes")
+    assert run_cli(*args) == 0
+    capsys.readouterr()
+    destination = out / recording.stem
+    plan = cli_session._plan_exports
+
+    def tamper_after_planning(*a, **k):
+        jobs = plan(*a, **k)
+        receipt = destination / "c1.json"
+        data = json.loads(receipt.read_bytes())
+        data["render_key"] = "0" * 64
+        receipt.write_text(json.dumps(data))
+        return jobs
+
+    monkeypatch.setattr(cli_session, "_plan_exports", tamper_after_planning)
+    assert run_cli(*args) == 0
+    assert "3 klip: 1 yeni, 2 önceden vardı" in capsys.readouterr().out
