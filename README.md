@@ -16,10 +16,10 @@
 
 <sub>The demo above uses a synthetic test video and a text-to-speech voice, not a real recording.</sub>
 
-> **Status.** v1.0.0, the first stable release. Klipper is Turkish-first and
-> its desktop app is in Turkish. It has been tested with synthetic and
-> text-to-speech recordings; a field trial on a real broadcast is pending, so
-> see the [release notes](docs/release-notes/v1.0.0.md).
+> **Status.** v1.1.0. Klipper finds the main arguments of a Turkish recording
+> and makes one clip per argument, with an optional local LLM ("Derin analiz").
+> Selection quality is measured on a seven-recording evaluation set and is still
+> below target; watch every clip. See the [release notes](docs/release-notes/v1.1.0.md).
 
 ## Why Klipper?
 
@@ -136,6 +136,7 @@ negations before sharing. The sample media in this repository is synthetic.
 | v0.5.0 | Desktop editing (Düzelt view, `klipper edit`) | Released |
 | v0.6.0 | Fixed 9:16 crop, protected regions, lower band, two-pass loudness, user templates | Released |
 | v1.0.0 | Stable release, README showcase, benchmarks | Released |
+| v1.1.0 | Argument-based clips, automatic count, Derin analiz, Turkish UI, reliability | Released |
 
 ## Contributing
 
