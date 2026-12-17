@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from klipper import captions, render, store
 from klipper.domain import SHA256, Export, Project
 from klipper.media import MediaError
+from klipper.selection import validate_clip_duration
 
 from .layout import PROJECT_FOLDER, output_root, video_name
 from .recipe import Recipe, digest, prepare
@@ -207,6 +208,8 @@ def export(
         project = store.open_project(folder)
         ensure_current(project, candidate, expected_revision)
         edit = project.edit
+        if edit is not None:
+            validate_clip_duration(edit.range)
         if edit is None or edit.approved_revision != project.revision:
             raise ValueError("Approve the current revision first.")
         artifact, recipe = _verified(folder, project)

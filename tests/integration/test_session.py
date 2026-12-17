@@ -40,9 +40,9 @@ def mock_model(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[Token]:
             ("Nasıl", 5000, 5400),
             ("başladınız?", 11000, 12000),
             ("Atölyeyi", 14000, 14400),
-            ("açtık", 18000, 18400),
-            ("ve", 27000, 27400),
-            ("çalıştık.", 45400, 46000),
+            ("açmak", 18000, 18400),
+            ("şart.", 27000, 27400),
+            ("Çalışmalıyız.", 45400, 46000),
         ]
     ]
 
@@ -762,7 +762,7 @@ def _argument_words(topics: tuple[str, ...]) -> list[Token]:
     return words
 
 
-@pytest.mark.parametrize("value", ["", "0", "-1", "1.5", "iki"])
+@pytest.mark.parametrize("value", ["", "0", "-1", "1.5", "iki", "1000", "21474836480"])
 def test_max_rejects_non_positive_or_fractional_values(
     value: str, run_cli: Callable[..., int], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -770,7 +770,7 @@ def test_max_rejects_non_positive_or_fractional_values(
         with pytest.raises(SystemExit) as raised:
             run_cli(command, "x", "--max", value)
         assert raised.value.code == 2
-        assert "en az 1 olan bir tam sayı" in capsys.readouterr().err
+        assert "1–999 arasında bir tam sayı" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("value", "expected"), [(None, None), ("1", 1), ("10", 10)])
@@ -840,11 +840,13 @@ def test_limit_and_order_changes_keep_edits_and_write_no_duplicates(
     assert run_cli(*args, "--max", "1") == 0
     report = capsys.readouterr().out
     assert "zaten dışa aktarılmış" in report and "1 klip: 0 yeni" in report
-    assert "Üst sınır nedeniyle 2 aday dışarıda kaldı." in report
+    assert "Üst sınır nedeniyle 2 aday otomatik seçimin dışında kaldı." in report
     assert videos() == ["c1.mp4", "c2.mp4", "c3.mp4"]
     lowered = store.open_project(folder)
     assert third in {c.id for c in lowered.candidates}
     assert lowered.edit.candidate_id != third
+    assert run_cli(*args, "--max", "1") == 0
+    assert third in {c.id for c in store.open_project(folder).candidates}
     assert run_cli("review", str(folder), third, "--select-only") == 0
     capsys.readouterr()
     restored = store.open_project(folder)
@@ -903,6 +905,43 @@ def test_render_budget_needs_confirmation_when_unattended(
     monkeypatch.setattr(application.render, "render", fake_render)
     assert run_cli(*args, "--yes") == 0
     assert len(list(out.glob("*/*.mp4"))) == 3
+
+    # Even with a receipt for each candidate, moving the current edit means
+    # one encode is pending. The budget uses the edited interval.
+    folder = out / recording.stem / ".klipper"
+    edit = store.open_project(folder).edit
+    start = edit.range.start_ms + 1000
+    assert (
+        run_cli("edit", str(folder), "--start", str(start / 1000), "--snap", "free")
+        == 0
+    )
+    capsys.readouterr()
+    edited = store.open_project(folder).edit
+    assert edited.range.start_ms == start
+    assert run_cli(*args, "--json-progress") == 1
+    events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    budget = next(e for e in events if e.get("code") == "render_budget")
+    assert budget["clips"] == 1
+    assert budget["estimate_s"] == round(
+        (edited.range.end_ms - start) / 1000 * cli_session.RENDER_FACTOR
+        + cli_session.RENDER_OVERHEAD_S
+    )
+    destination = folder.parent
+    assert len(list(destination.glob("*.mp4"))) == 3
+    assert store.open_project(folder).edit == edited
+
+    assert run_cli(*args, "--yes") == 0
+    assert "3 klip: 1 yeni, 2 önceden vardı" in capsys.readouterr().out
+    receipts = [json.loads(path.read_bytes()) for path in destination.glob("c*.json")]
+    assert len(receipts) == 4
+    assert any(
+        receipt["candidate_id"] == edited.candidate_id
+        and receipt["range"] == edited.range.model_dump()
+        for receipt in receipts
+    )
+    assert run_cli(*args) == 0
+    assert "3 klip: 0 yeni, 3 önceden vardı" in capsys.readouterr().out
+    assert len(list(destination.glob("*.mp4"))) == 4
 
 
 def test_no_argument_auto_exits_zero_without_rendering(

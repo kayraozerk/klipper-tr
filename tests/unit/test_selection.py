@@ -122,6 +122,22 @@ def test_automatic_returns_every_distinct_argument() -> None:
     assert all(c.first_sentence.startswith("Şimdi ") for c in result.candidates)
 
 
+def test_adjacent_sections_with_the_same_thesis_are_joined() -> None:
+    text = (
+        "Şimdi okulda su tasarrufu konusuna gelelim.",
+        "Okulda su tasarrufu yapmak çok önemli.",
+        "Yaşanan kuraklık yüzünden okulda her damla su değerli.",
+        "Şimdi okulda su tasarrufu için bir çözüm düşünelim.",
+        "Okulda su tasarrufu için sızıntıları gidermek şart.",
+        "Sonuç olarak okulda su tasarrufu yapmalıyız.",
+    )
+    transcript = make_transcript(
+        *((i * 8_000, (i + 1) * 8_000, line, True) for i, line in enumerate(text))
+    )
+    (candidate,) = select_candidates(transcript).candidates
+    assert candidate.range.start_ms < 24_000 < candidate.range.end_ms
+
+
 @pytest.mark.parametrize(
     ("maximum", "expected"), [(1, 1), (10, 10), (21, 21), (50, 21)]
 )
@@ -132,9 +148,9 @@ def test_maximum_is_an_upper_bound_only(maximum: int, expected: int) -> None:
     assert result.maximum == maximum
 
 
-@pytest.mark.parametrize("value", [0, -1, 1.5, True, "3"])
+@pytest.mark.parametrize("value", [0, -1, 1.5, True, "3", 1000])
 def test_invalid_maximum_is_rejected_in_turkish(value) -> None:
-    with pytest.raises(ValueError, match="en az|1 veya daha büyük"):
+    with pytest.raises(ValueError, match="1–999 arasında"):
         validate_maximum(value)
     with pytest.raises(ValueError):
         select_candidates(argument_talk(TOPICS[:1]), maximum=value)
@@ -227,10 +243,28 @@ def test_long_clip_needs_and_names_a_reason() -> None:
 
 def test_never_longer_than_three_minutes() -> None:
     transcript = _long_argument(9)
-    candidates = select_candidates(transcript, sensitivity="generous").candidates
-    assert candidates
-    for candidate in candidates:
-        assert candidate.range.end_ms - candidate.range.start_ms <= MAX_CLIP_MS
+    (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
+    assert candidate.range.end_ms - candidate.range.start_ms <= MAX_CLIP_MS
+
+
+@pytest.mark.parametrize("duration", [180_000, 180_001])
+def test_duration_cap_never_splits_one_argument(duration: int) -> None:
+    sentences = [
+        "Şimdi suyu neden korumamız gerektiğini anlatalım.",
+        "Su tasarrufu şart, kuraklığa hazırlık çok önemli.",
+        "Çünkü yağış azaldığında barajlarda su birikmiyor.",
+        "Su kaybı azaldığında barajlar daha uzun süre dayanır.",
+        "Bu yüzden şebekede su kaybını önlemek şart.",
+        "Sonuç olarak şehirler su tasarrufu yapmalı.",
+    ]
+    entries = [
+        (index * 30_000, (index + 1) * 30_000 if index < 5 else duration, text, True)
+        for index, text in enumerate(sentences)
+    ]
+    (candidate,) = select_candidates(make_transcript(*entries)).candidates
+    assert candidate.range.end_ms - candidate.range.start_ms <= MAX_CLIP_MS
+    assert candidate.sentence_ids[-1] == "s5"
+    assert "s2" in candidate.sentence_ids
 
 
 def test_short_argument_stays_short_without_reason() -> None:
@@ -253,7 +287,11 @@ def test_rhetorical_question_does_not_outrank_claims() -> None:
     result = select_candidates(transcript, sensitivity="generous")
     best = max(result.candidates, key=lambda c: c.score)
     assert best.first_sentence == "Şimdi asıl meseleye gelelim."
-    assert not any(r == "Soru ve cevabı tam" for r in best.reasons)
+    assert all(detail.kind != "soru-cevap" for detail in result.details.values())
+    assert all(
+        "Soru ve cevabı tam" not in candidate.reasons
+        for candidate in [*result.candidates, *result.below_threshold]
+    )
 
 
 def test_numbers_are_not_rewarded() -> None:
@@ -539,5 +577,5 @@ def test_question_extension_respects_limits_and_reliability() -> None:
     long_answer = answer.model_copy(
         update={"range": Range(start_ms=5_000, end_ms=181_000)}
     )
-    with pytest.raises(ValueError, match="15–180"):
+    with pytest.raises(ValueError, match="180 saniye"):
         range_with_question(long_answer, transcript, [])

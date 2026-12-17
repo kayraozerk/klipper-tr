@@ -166,6 +166,7 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
         ["auto", "s", "--no-use-permission", "--no-demo-permission"],
         ["suggest", "p", "--max", "10", "--sensitivity", "generous"],
         ["bench", "s", "--max", "1", "--model", "small"],
+        ["bench", "s", "--max", "999"],
     ],
 )
 def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
@@ -308,7 +309,7 @@ class Adapter:
             return []
         return [Token(text=text, range=Range(start_ms=start,end_ms=start+500))
                 for text,start in [('Nasıl',5000),('başladınız?',11000),('Atölyeyi',14000),
-                ('açtık',18000),('ve',27000),('çalıştık.',45400)]]
+                ('açmak',18000),('şart.',27000),('Çalışmalıyız.',45400)]]
 
 session.MLXWhisper = asr.MLXWhisper = Adapter
 """)
@@ -758,14 +759,16 @@ def test_preview_uses_display_size(qtbot: QtBot) -> None:
         assert image.pixelColor(*point).name() == "#36557a"
 
 
-@pytest.mark.parametrize("value", ["0", "-1", "1.5", "abc"])
+@pytest.mark.parametrize("value", ["0", "-1", "1.5", "abc", "1000", "21474836480"])
 def test_limit_field_rejects_what_the_cli_rejects(qtbot: QtBot, value: str) -> None:
     """The tool form validates --max with the CLI's own parser function."""
     parser = build_parser()
     form = Form("auto", registry(parser)["auto"])
     qtbot.addWidget(form)
     form.fields["source"].setText("s")
-    form.fields["maximum"].setText(value)
+    field = form.fields["maximum"]
+    field.setText(value)
+    assert not field.hasAcceptableInput()
     with pytest.raises(ValueError):
         form.arguments()
     with pytest.raises(SystemExit):

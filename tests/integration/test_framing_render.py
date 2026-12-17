@@ -76,9 +76,9 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
             ("Nasıl", 5000, 5400),
             ("başladınız?", 11000, 12000),
             ("Atölyeyi", 14000, 14400),
-            ("açtık", 18000, 18400),
-            ("ve", 27000, 27400),
-            ("çalıştık.", 45400, 46000),
+            ("açmak", 18000, 18400),
+            ("şart.", 27000, 27400),
+            ("Çalışmalıyız.", 45400, 46000),
         ]
     ]
 

@@ -196,6 +196,11 @@ _CUE = re.compile(
     r"gelelim|dolayısıyla|o zaman önünüzde|ve benim şöyle bir|son olarak|ilk olarak|"
     r"bir de şunu|özetleyelim|özetle|konumuz|bugünkü konumuz)\b"
 )
+_CONTINUATION = re.compile(
+    r"^(?:çünkü|bu yüzden|o yüzden|bu nedenle|"
+    r"(?:(?:ve |ama |sonra |şimdi )?(?:o|bu|bunlar|onlar|onu|bunu|bunun|onun|buna|ona)\b)|"
+    r"(?:neden|niye|peki nasıl)\s*$)"
+)
 _CLOSING = re.compile(
     r"^(?:sonuç olarak|sonuçta|özetle|kısacası|dolayısıyla|bu nedenle|bu yüzden|"
     r"o yüzden|o zaman|demek ki|netice itibarıyla|işte bu yüzden)\b"
@@ -242,6 +247,18 @@ def discourse_cue(words: tuple[str, ...]) -> bool:
     return bool(_CUE.match(joined) or _SECTION_START.match(joined))
 
 
+def opens_example(words: tuple[str, ...]) -> bool:
+    """Recognize a transition from a claim to an illustration."""
+    return words[:3] in {("bakın", "bir", "örnek"), ("bir", "örnek", "vereyim")}
+
+
+def continues_topic(words: tuple[str, ...]) -> bool:
+    """Recognize explicit links back to the preceding point."""
+    return bool(_CONTINUATION.match(" ".join(words))) or (
+        len(words) > 1 and words[-1] in {"da", "de"}
+    )
+
+
 def closes_argument(words: tuple[str, ...]) -> bool:
     """Recognize a sentence that draws a conclusion."""
     return bool(_CLOSING.match(" ".join(words)))
@@ -254,7 +271,9 @@ def narrates(words: tuple[str, ...]) -> bool:
 
 def opens_story(words: tuple[str, ...]) -> bool:
     """Recognize the opening of an anecdote."""
-    return bool(_STORY_OPENING.match(" ".join(words)))
+    return bool(_STORY_OPENING.match(" ".join(words))) or (
+        bool(words) and words[-1] == "hatırlıyorum"
+    )
 
 
 def has_number(words: tuple[str, ...]) -> bool:

@@ -178,7 +178,7 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 
 | Seçenek | Ne yapar |
 | --- | --- |
-| `--max 5` | Klip sayısına üst sınır koyar (1 veya daha büyük tam sayı). Verilmezse **Otomatik**: eşiği geçen her ana argüman için bir klip. Klipper daha az argüman bulursa daha az, hiç bulamazsa 0 klip üretir ve nedenini yazar. `auto`, `suggest` ve `bench` aynı kuralı kullanır. |
+| `--max 5` | Klip sayısına üst sınır koyar (1–999 arası tam sayı). Verilmezse **Otomatik**: eşiği geçen her ana argüman için bir klip. Klipper daha az argüman bulursa daha az, hiç bulamazsa 0 klip üretir ve nedenini yazar. `auto`, `suggest` ve `bench` aynı kuralı kullanır. |
 | `--sensitivity balanced` | Bir bölümün argüman sayılması için gereken güven: `selective` (Seçici, daha az ve daha emin), `balanced` (Dengeli, varsayılan), `generous` (Cömert, daha çok aday). |
 | `--yes` | Tahmini render süresi 10 dakikayı aşınca sorulan onayı önceden verir. Terminalde Klipper sorar; betiklerde ve masaüstünde bu bayrak gerekir. |
 | `--out ~/Desktop/klipler` | Video klasörlerini bu kökün altında açar. |
@@ -189,7 +189,7 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 
 Örnek: `uv run klipper auto ~/Desktop/video.mp4 --max 5 --use-permission --out ~/Desktop/klipler`
 
-Klip süresi tercihen 15–90 saniyedir. Bir argümanın kurulumu ve sonucu 90 saniyeye sığmıyorsa klip 180 saniyeye kadar uzayabilir; adayın gerekçesinde "Uzun (…): …" satırı nedenini gösterir. 180 saniyeden uzun klip üretilmez. Adayların başlığı, anahtar cümlesi ve güveni `.klipper/cache/selection.json` dosyasında tutulur; `project.json` biçimi v1.0 ile aynı kalır. Devam eden bir `auto`, aynı render tarifine sahip klibi yeniden yazmaz; sıra veya üst sınır değişse de çift dosya oluşmaz. Üst sınırı düşürdüğünüzde elle düzelttiğiniz aday listede kalır ve düzeltmeleri kaybolmaz.
+Klip süresi tercihen 15–90 saniyedir. Bir argümanın kurulumu ve sonucu 90 saniyeye sığmıyorsa klip 180 saniyeye kadar uzayabilir; adayın gerekçesinde "Uzun (…): …" satırı nedenini gösterir. 180 saniyeden uzun klip üretilmez. Adayların başlığı, anahtar cümlesi ve güveni `.klipper/cache/selection.json` dosyasında tutulur; `project.json` biçimi v1.0 ile aynı kalır. Devam eden bir `auto`, aday kimliği ve güncel render tarifi eşleşen klibi yeniden yazmaz; sıra veya üst sınır değişse de çift dosya oluşmaz. Üst sınır otomatik seçime uygulanır. Elle düzelttiğiniz adaylar listede kalır ve `review <kimlik>` ile açılabilir.
 
 ## 8. Elle akış
 

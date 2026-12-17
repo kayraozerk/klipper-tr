@@ -21,6 +21,7 @@ from klipper.domain import Annotation, Candidate, CandidateFlag, Range, Transcri
 from ._text import (
     closes_argument,
     context_flags,
+    continues_topic,
     discourse_cue,
     enumerates,
     has_number,
@@ -28,6 +29,7 @@ from ._text import (
     is_question,
     narrates,
     opening_context_cue,
+    opens_example,
     opens_story,
     starts_with_connector,
     stems,
@@ -38,6 +40,7 @@ from ._text import (
 MIN_CLIP_MS = 15_000
 PREFERRED_MAX_MS = 90_000
 MAX_CLIP_MS = 180_000
+MAX_CANDIDATES = 999
 
 Sensitivity = Literal["selective", "balanced", "generous"]
 Kind = Literal["tez", "anekdot", "soru-cevap"]
@@ -53,10 +56,9 @@ RULES = "rules"
 THRESHOLDS: dict[str, dict[str, float]] = {
     RULES: {"selective": 0.7, "balanced": 0.55, "generous": 0.4},
 }
-SELECTOR_VERSION = "rules-2"
+SELECTOR_VERSION = "rules-3"
 _SEGMENT_DEPTH = 0.3
 _SEGMENT_SENTENCES = 3
-_PER_SEGMENT = 3
 _CLAIM_GAP_MS = 40_000
 _BLOCK_MS = 20_000
 _CLOSE_SCORE = 0.7
@@ -149,7 +151,6 @@ class _Context:
     clean_start: list[bool]
     clean_end: list[bool]
     repetition: list[float]
-    interview: bool
 
 
 def _decimal(value: float) -> str:
@@ -325,7 +326,6 @@ def _context(transcript: Transcript, lines: list[_Line]) -> _Context:
         index + 1 == len(starts) or end <= starts[index + 1]
         for index, end in enumerate(ends)
     ]
-    speakers = {line.speaker for line in lines if line.speaker}
     return _Context(
         lines,
         starts,
@@ -334,7 +334,6 @@ def _context(transcript: Transcript, lines: list[_Line]) -> _Context:
         clean_start,
         clean_end,
         _repetition(lines),
-        interview="konuk" in speakers,
     )
 
 
@@ -389,7 +388,7 @@ def _key(ctx: _Context, seg_first: int, seg_stop: int) -> int | None:
     """Pick the sentence that best states the segment's point."""
     best = None
     for index in range(seg_first, seg_stop):
-        if not ctx.usable[index]:
+        if not ctx.usable[index] or ctx.ends[index] - ctx.starts[index] > MAX_CLIP_MS:
             continue
         line = ctx.lines[index]
         value = (
@@ -436,10 +435,13 @@ def _confidence(
         if any(line.story_opening for line in lines[:3]):
             story_part += 0.1
     exchange_part = 0.0
-    if lines[0].question and len(lines) > 1 and not lines[-1].question:
-        exchange_part = 0.75
-        if ctx.interview and any(line.speaker == "konuk" for line in lines):
-            exchange_part = 0.9
+    if (
+        lines[0].question
+        and lines[0].speaker == "sunucu"
+        and not lines[-1].question
+        and any(line.speaker == "konuk" and not line.question for line in lines[1:])
+    ):
+        exchange_part = 0.9
     argument = max(thesis_part, story_part, exchange_part)
     kind: Kind = "tez"
     if story_part > thesis_part and story_part >= exchange_part:
@@ -515,82 +517,64 @@ def _warnings(flags: list[tuple[str, str]]) -> list[str]:
     ]
 
 
-def _region(ctx: _Context, key: int) -> tuple[int, int]:
-    """The stretch around the key between two spoken transitions."""
-    lines = ctx.lines
-
-    def transition(index: int) -> bool:
-        line = lines[index]
-        return (line.cue and not line.question) or line.story_opening
-
-    first = key
-    while first > 0 and not transition(first):
-        first -= 1
-    stop = key + 1
-    while stop < len(lines) and not transition(stop):
-        stop += 1
-    return first, stop
-
-
 def _long_window(
     ctx: _Context,
     seg_first: int,
     seg_stop: int,
     key: int,
     best: tuple[float, int, int] | None,
-) -> tuple[tuple[float, int, int], str] | None:
-    """Allow 90–180 s only when the setup claim and the conclusion need it.
-
-    The span runs from the segment's first claim (setup) to its last claim
-    (conclusion), both on sentence boundaries. Shorter spans fit the
-    preferred window; longer ones keep the 90-second core around the key.
-    """
+) -> tuple[tuple[float, int, int], str | None] | None:
+    """Keep the setup and conclusion together within the hard limit."""
     lines = ctx.lines
-    # Fine segments split a long argument at every new sub-topic; a long clip
-    # may cross them up to the next spoken transition.
-    seg_first, seg_stop = _region(ctx, key)
-    every = [i for i in range(seg_first, seg_stop) if ctx.usable[i] and lines[i].claim]
-    # Follow the chain of claims around the key; a long pause between two
-    # claims (e.g. an anecdote) ends the argument.
-    claims = [i for i in every if i <= key][-1:] or [key]
-    for index in reversed([i for i in every if i < claims[0]]):
-        if ctx.starts[claims[0]] - ctx.starts[index] > _CLAIM_GAP_MS:
-            break
-        claims.insert(0, index)
-    for index in [i for i in every if i > claims[-1]]:
-        if ctx.starts[index] - ctx.starts[claims[-1]] > _CLAIM_GAP_MS:
-            break
-        claims.append(index)
-    if len(claims) < 3:
+    claims = [i for i in range(seg_first, seg_stop) if ctx.usable[i] and lines[i].claim]
+    overlong = ctx.ends[seg_stop - 1] - ctx.starts[seg_first] > MAX_CLIP_MS
+    if len(claims) < 2 and not overlong:
         return None
-    if best is not None and best[1] <= claims[0] and claims[-1] < best[2]:
-        return None
-    first, stop = claims[0], claims[-1] + 1
-    # Open on a transition or question just before the setup when there is one.
-    for earlier in range(first - 1, max(seg_first, first - 3) - 1, -1):
-        if not ctx.usable[earlier]:
-            break
-        if lines[earlier].cue or lines[earlier].story_opening:
-            first = earlier
-            break
-    duration = ctx.ends[stop - 1] - ctx.starts[first]
-    if not PREFERRED_MAX_MS < duration <= MAX_CLIP_MS:
-        return None
-    if not all(ctx.usable[first:stop]) or not (
-        ctx.clean_start[first] and ctx.clean_end[stop - 1]
+    first_claim, last_claim = (claims[0], claims[-1]) if claims else (key, key)
+    if (
+        not overlong
+        and ctx.ends[last_claim] - ctx.starts[first_claim] <= PREFERRED_MAX_MS
     ):
         return None
-    if starts_with_connector(lines[first].text):
+    if best is not None and best[1] <= first_claim and last_claim < best[2]:
         return None
-    score = _boundary_score(ctx, first, stop, seg_first, seg_stop)
-    if best is not None and score < 0.75 * best[0]:
+    anchors = (key, last_claim) if overlong and key != last_claim else (key,)
+    windows = [
+        window
+        for anchor in anchors
+        for window in _windows_in(ctx, seg_first, seg_stop, anchor, MAX_CLIP_MS)
+    ]
+    if not windows:
         return None
+
+    def completeness(
+        window: tuple[float, int, int],
+    ) -> tuple[bool, bool, bool, bool, bool, float]:
+        score, first, stop = window
+        # When the whole point will not fit, prefer a thesis with supporting
+        # material and a conclusion within the same sentence-aligned excerpt.
+        return (
+            first <= first_claim and last_claim < stop,
+            last_claim < stop,
+            lines[stop - 1].closing,
+            any(
+                not (line.question or line.claim or line.bookend)
+                for line in lines[first:stop]
+            ),
+            first <= first_claim,
+            score,
+        )
+
+    window = max(windows, key=completeness)
+    _, first, stop = window
+    duration = ctx.ends[stop - 1] - ctx.starts[first]
+    if duration <= PREFERRED_MAX_MS:
+        return (window, None) if overlong else None
     reason = (
         f"Uzun ({_seconds(duration)}): argümanın kurulumu ve sonucu 90 sn'ye "
-        f"sığmıyor ({_clock(ctx.starts[claims[0]])}–{_clock(ctx.starts[claims[-1]])} "
-        f"arasında {len(claims)} tez cümlesi)"
+        f"sığmıyor ({_clock(ctx.starts[first_claim])}–{_clock(ctx.starts[last_claim])})."
     )
-    return (score, first, stop), reason
+    return window, reason
 
 
 def _choose(ctx: _Context, seg_first: int, seg_stop: int, key: int) -> _Window | None:
@@ -605,6 +589,7 @@ def _choose(ctx: _Context, seg_first: int, seg_stop: int, key: int) -> _Window |
             close,
             key=lambda w: (
                 _confidence(ctx, w[1], w[2], seg_first, seg_stop)[0],
+                w[1] == seg_first and w[2] == seg_stop,
                 w[0],
             ),
         )
@@ -614,6 +599,9 @@ def _choose(ctx: _Context, seg_first: int, seg_stop: int, key: int) -> _Window |
     if best is None:
         return None
     _, first, stop = best
+    if not first <= key < stop:
+        key = _key(ctx, first, stop)
+        assert key is not None
     confidence, kind, reasons = _confidence(ctx, first, stop, seg_first, seg_stop)
     flags = _flags(ctx, first, stop)
     warnings = _warnings(flags)
@@ -633,31 +621,81 @@ def _choose(ctx: _Context, seg_first: int, seg_stop: int, key: int) -> _Window |
     )
 
 
-def _segment_windows(ctx: _Context, seg_first: int, seg_stop: int) -> list[_Window]:
-    """One clip per argument; a long segment may hold more than one."""
-    found: list[_Window] = []
-    pending = [(seg_first, seg_stop)]
-    while pending and len(found) < _PER_SEGMENT:
-        first, stop = pending.pop(0)
-        key = _key(ctx, first, stop)
-        if key is None:
-            continue
-        if found and ctx.lines[key].thesis < 1:
-            continue
-        window = _choose(ctx, first, stop, key)
-        if window is None and not found:
-            # A segment shorter than a clip may borrow neighbouring sentences.
-            window = _choose(ctx, max(0, first - 4), min(len(ctx.lines), stop + 4), key)
-        if window is None:
-            continue
-        found.append(window)
-        for part in ((first, window.first), (window.stop, stop)):
-            if (
-                part[1] - part[0] >= 3
-                and ctx.ends[part[1] - 1] - ctx.starts[part[0]] >= MIN_CLIP_MS
-            ):
-                pending.append(part)
-    return found
+def _topic_segments(ctx: _Context) -> list[tuple[int, int]]:
+    """Join connected subtopics before choosing any clip boundaries."""
+    merged: list[tuple[int, int]] = []
+    last_first = 0
+    for first, stop in _segments(ctx.lines, ctx.starts):
+        if merged and _continues_segment(ctx, merged[-1][0], last_first, first, stop):
+            merged[-1] = (merged[-1][0], stop)
+        else:
+            merged.append((first, stop))
+        last_first = first
+    return merged
+
+
+def _continues_segment(
+    ctx: _Context, first: int, last_first: int, boundary: int, stop: int
+) -> bool:
+    lines = ctx.lines
+    previous = lines[last_first:boundary]
+    following = lines[boundary:stop]
+    head = following[0]
+    if ctx.starts[boundary] - ctx.ends[boundary - 1] > _CLAIM_GAP_MS:
+        return False
+    if head.speaker and previous[-1].speaker and head.speaker != previous[-1].speaker:
+        return previous[-1].question and not head.question
+    left = Counter(stem for line in lines[first:boundary] for stem in line.stems)
+    right = Counter(stem for line in following for stem in line.stems)
+    shared = left.keys() & right.keys()
+    # An explicit transition starts a new point unless it refers back.
+    linked = continues_topic(head.words) or opens_example(head.words)
+    similarity = _cosine(left, right)
+    if head.cue and not head.question and not linked:
+        # A renewed introduction can name the same recurring subject.
+        opening_subject = set(lines[first].stems).intersection(head.stems)
+        return similarity >= _SEGMENT_DEPTH and any(
+            left[term] > 1 and right[term] > 1 for term in opening_subject
+        )
+    if head.question:
+        return (
+            similarity >= _SEGMENT_DEPTH
+            or bool(shared)
+            and (previous[-1].question or not any(line.claim for line in following))
+        )
+    if head.enumeration and any(line.enumeration for line in previous):
+        return True
+    if linked and (not head.cue or not head.closing or shared):
+        return True
+    # An introduced story or example stays together through its scene changes.
+    if not any(line.closing for line in previous) and (
+        lines[first].story_opening
+        or any(opens_example(line.words) for line in lines[first:boundary])
+    ):
+        return True
+    if similarity >= _SEGMENT_DEPTH:
+        return True
+    # A conclusion can return to its thesis after an example shifts the
+    # local vocabulary. Look for the recurring subject in both claims.
+    subjects = {
+        term
+        for line in lines[first:boundary]
+        if line.claim
+        for term in line.stems
+        if left[term] > 1
+    }
+    return any(subjects.intersection(line.stems) for line in following if line.closing)
+
+
+def _argument_window(ctx: _Context, first: int, stop: int) -> _Window | None:
+    key = _key(ctx, first, stop)
+    if key is None:
+        return None
+    window = _choose(ctx, first, stop, key)
+    if window is None and ctx.ends[stop - 1] - ctx.starts[first] < MIN_CLIP_MS:
+        # A short point may need nearby sentences to make a usable excerpt.
+        window = _choose(ctx, max(0, first - 4), min(len(ctx.lines), stop + 4), key)
+    return window
 
 
 def _duplicate(window: _Window, other: _Window, ctx: _Context) -> bool:
@@ -707,6 +745,12 @@ def transcript_digest(transcript: Transcript) -> str:
     return digest.hexdigest()
 
 
+def validate_clip_duration(interval: Range) -> None:
+    """Reject a clip that exceeds the hard duration limit."""
+    if interval.end_ms - interval.start_ms > MAX_CLIP_MS:
+        raise ValueError(f"Klip süresi en fazla {MAX_CLIP_MS // 1000} saniye olabilir.")
+
+
 def range_with_question(
     candidate: Candidate, transcript: Transcript, annotations: Iterable[Annotation]
 ) -> Range:
@@ -732,7 +776,9 @@ def range_with_question(
         question -= 1
     start = min(candidate.range.start_ms, sentences[question].range.start_ms)
     end = candidate.range.end_ms
-    if not MIN_CLIP_MS <= end - start <= MAX_CLIP_MS:
+    interval = Range(start_ms=start, end_ms=end)
+    validate_clip_duration(interval)
+    if end - start < MIN_CLIP_MS:
         raise ValueError(
             "Candidate eliminated: including the question exceeds the "
             "15–180 second duration limits."
@@ -742,16 +788,16 @@ def range_with_question(
         for s in sentences
     ):
         raise ValueError("Soru dahil edildiğinde aralık güvenilmez döküm içeriyor.")
-    return Range(start_ms=start, end_ms=end)
+    return interval
 
 
 def validate_maximum(value: int | None) -> int | None:
-    """Accept automatic (None) or a positive whole number of clips."""
+    """Accept automatic (None) or a whole number within the clip limit."""
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+    if type(value) is not int or not 1 <= value <= MAX_CANDIDATES:
         raise ValueError(
-            "Klip üst sınırı 1 veya daha büyük bir tam sayı olmalı; "
+            f"Klip üst sınırı 1–{MAX_CANDIDATES} arasında bir tam sayı olmalı; "
             "sınırsız için boş bırakın (Otomatik)."
         )
     return value
@@ -800,9 +846,11 @@ def select_candidates(
         return result([], ["Dökümde cümle yok."])
     lines = _lines(transcript, annotations, topics)
     ctx = _context(transcript, lines)
-    windows: list[_Window] = []
-    for segment in _segments(lines, ctx.starts):
-        windows.extend(_segment_windows(ctx, *segment))
+    windows = [
+        window
+        for segment in _topic_segments(ctx)
+        if (window := _argument_window(ctx, *segment)) is not None
+    ]
 
     problems = []
     unreliable = sum(sentence.unreliable for sentence in sentences)

@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from klipper.domain import Candidate, Transcript
-from klipper.selection import MAX_CLIP_MS, select_candidates
+from klipper.selection import MAX_CLIP_MS, SENSITIVITIES, Sensitivity, select_candidates
 
 GOLD = Path(__file__).parents[1] / "fixtures" / "gold" / "demirtas_gelecek_kaygisi.json"
 TRANSCRIPT = os.environ.get("KLIPPER_GOLD_DEMIRTAS", "")
@@ -61,15 +61,18 @@ def score(transcript: Transcript, candidates: list[Candidate]) -> dict[str, obje
     not TRANSCRIPT or not Path(TRANSCRIPT).is_file(),
     reason="set KLIPPER_GOLD_DEMIRTAS to the transcript.json",
 )
-def test_rule_selector_on_demirtas_development_sample() -> None:
+@pytest.mark.parametrize("sensitivity", SENSITIVITIES)
+def test_rule_selector_on_demirtas_development_sample(sensitivity: Sensitivity) -> None:
     transcript = Transcript.model_validate_json(Path(TRANSCRIPT).read_bytes())
-    result = select_candidates(transcript)
+    result = select_candidates(transcript, sensitivity=sensitivity)
     metrics = score(transcript, result.candidates)
-    print(metrics)
-    # v1.0 reached 2/12 arguments (6/29 weighted) with three fixed clips.
-    assert metrics["coverage"] >= 9 / 12
-    assert metrics["weighted"] >= 0.75
-    assert metrics["precision"] >= 0.65
+    print(sensitivity, metrics)
+    assert metrics["repeats"] == 0
+    if sensitivity == "balanced":
+        # v1.0 reached 2/12 arguments (6/29 weighted) with three fixed clips.
+        assert metrics["coverage"] >= 9 / 12
+        assert metrics["weighted"] >= 0.75
+        assert metrics["precision"] >= 0.65
     assert all(
         c.range.end_ms - c.range.start_ms <= MAX_CLIP_MS for c in result.candidates
     )

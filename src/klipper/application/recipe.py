@@ -10,6 +10,7 @@ from klipper.captions.track import _overlaps_protected_region
 from klipper.domain import Edit, Project, Transcript
 from klipper.media import probe
 from klipper.render import RenderSpec
+from klipper.selection import validate_clip_duration
 
 from . import framing as framing_
 
@@ -87,6 +88,7 @@ def prepare(folder: Path, project: Project, *, verify_source: bool = True) -> Re
     edit = project.edit
     if edit is None:
         raise ValueError("An edit is required for proof rendering.")
+    validate_clip_duration(edit.range)
     transcript = store.load_transcript(folder)
     if transcript is None:
         raise ValueError("Transcribe the project before rendering.")
