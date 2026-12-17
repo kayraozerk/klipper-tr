@@ -35,10 +35,15 @@ On macOS with Apple Silicon, [Homebrew](https://brew.sh) installed:
 ```sh
 brew install ffmpeg-full uv git && export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
 git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
-uv sync --group gui --group asr
+uv sync --group gui --group asr --group deep
 uv run hf download mlx-community/whisper-large-v3-turbo   # once, ~1.5 GB, needs internet
+uv run klipper doctor --download-models                   # optional, ~5 GB: deep analysis
 uv run klipper gui                                        # desktop app (Turkish)
 ```
+
+**Deep analysis** (on by default) uses local Qwen3 models (Apache-2.0) to find
+the main arguments; without them Klipper says so and uses fast rule-based
+selection. `--fast` skips it.
 
 Prefer the terminal? Run `uv run klipper auto ~/Desktop/video.mp4` instead of
 the last command. Clips land in `çıktılar/<video name>/` as `c1.mp4`,

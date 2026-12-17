@@ -29,6 +29,7 @@ from klipper.errors import KlipperError, describe, message
 from klipper.media import MediaError, MediaInfo, probe
 from klipper.selection import (
     MAX_CANDIDATES,
+    PATH_LABELS,
     SENSITIVITIES,
     SENSITIVITY_LABELS,
     SelectionResult,
@@ -44,6 +45,26 @@ _ERRORS = (OSError, ValueError, RuntimeError, MediaError, ImportError)
 RENDER_FACTOR = 0.5
 RENDER_OVERHEAD_S = 5.0
 RENDER_BUDGET_S = 600
+
+
+class _Analysis(argparse.BooleanOptionalAction):
+    """--deep / --no-deep, with --fast as the readable synonym of --no-deep."""
+
+    def __init__(self, option_strings: list[str], dest: str, **kwargs: object) -> None:
+        super().__init__(option_strings, dest, **kwargs)  # type: ignore[arg-type]
+        self.option_strings.append("--fast")
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        negative = option_string == "--fast" or bool(
+            option_string and option_string.startswith("--no-")
+        )
+        setattr(namespace, self.dest, not negative)
 
 
 def _minutes(value: str) -> float:
@@ -427,6 +448,15 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
             help="How readily a passage counts as an argument: selective, "
             "balanced or generous (default: balanced)",
         )
+        parser.add_argument(
+            "--deep",
+            dest="deep_analysis",
+            action=_Analysis,
+            default=None,
+            help="Deep analysis with local models (default); --fast or "
+            "--no-deep uses fast rule-based selection. Falls back to fast "
+            "selection when the models are unavailable",
+        )
     for parser in (auto, suggest, edit, review):
         parser.add_argument(
             "--json-progress",
@@ -502,6 +532,37 @@ def _settings(result: SelectionResult) -> str:
     limit = "Otomatik" if result.maximum is None else f"en fazla {result.maximum}"
     return (
         f"Klip sayısı: {limit} · Hassasiyet: {SENSITIVITY_LABELS[result.sensitivity]}"
+        f" · Yöntem: {PATH_LABELS.get(result.path, result.path)}"
+    )
+
+
+def _path_report(enabled: bool, result: SelectionResult) -> None:
+    """Say which selector ran and why deep analysis fell back, if it did."""
+    from klipper.selection.pipeline import path_message
+
+    # Not "path": the desktop reads a "path" key as a finished clip.
+    data: dict[str, object] = {
+        "selector": result.path,
+        "engines": list(result.engines),
+        "fallback_reason": result.fallback_reason,
+    }
+    if result.fallback_reason:
+        data["code"] = "deep_fallback"
+        data["reason_code"] = result.fallback_code
+    _report(enabled, path_message(result), **data)
+    if result.main_idea:
+        _report(enabled, f"Ana fikir: {result.main_idea}", main_idea=result.main_idea)
+
+
+def _suggest(
+    folder: Path, args: argparse.Namespace, progress: bool = False
+) -> SelectionResult | None:
+    return session.suggest(
+        folder,
+        maximum=args.maximum,
+        sensitivity=args.sensitivity or "balanced",
+        deep=args.deep_analysis is not False,
+        progress=lambda message: _report(progress, message, stage="suggest"),
     )
 
 
@@ -643,12 +704,11 @@ def _auto(args: argparse.Namespace) -> int:
     if 10 * count > 3 * total:
         raise KlipperError("transcript_unreliable", count=count, total=total)
     _report(progress, "Adaylar değerlendiriliyor…", stage="suggest")
-    result = session.suggest(
-        folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
-    )
+    result = _suggest(folder, args, progress)
     if result is None:
         raise KlipperError("transcript_failed")
     _report(progress, _settings(result))
+    _path_report(progress, result)
     if not result.candidates:
         if progress:
             _report(
@@ -856,9 +916,9 @@ def _bench(args: argparse.Namespace) -> int:
         _transcribe(
             folder, args.model, allow_language_mismatch=args.allow_language_mismatch
         )
-        result = session.suggest(
-            folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
-        )
+        selecting = perf_counter()
+        result = _suggest(folder, args)
+        selection_s = perf_counter() - selecting
         elapsed = perf_counter() - start
         divisor = 1024**2 if sys.platform == "darwin" else 1024
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
@@ -866,8 +926,12 @@ def _bench(args: argparse.Namespace) -> int:
         if result is None:
             raise KlipperError("transcript_failed")
         print(
-            f"Süre: {elapsed:.2f} sn | Tepe RSS: {peak:.1f} MiB | Alt süreç tepe RSS: {child_peak:.1f} MiB | Aday: {len(result.candidates)}"
+            f"Süre: {elapsed:.2f} sn | Seçim: {selection_s:.2f} sn "
+            f"({PATH_LABELS.get(result.path, result.path)}) | Tepe RSS: {peak:.1f} MiB "
+            f"| Alt süreç tepe RSS: {child_peak:.1f} MiB | Aday: {len(result.candidates)}"
         )
+        if result.fallback_reason:
+            _path_report(False, result)
         if not result.candidates:
             _empty(result.elimination_reasons)
     return 0
@@ -1011,9 +1075,7 @@ def _run(args: argparse.Namespace) -> int:
         return _bench(args)
     folder = project_folder(args.project)
     if args.command == "suggest":
-        result = session.suggest(
-            folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
-        )
+        result = _suggest(folder, args, args.json_progress)
         if result is None:
             fail(args.command, KlipperError("transcript_missing"))
             return 1
@@ -1025,12 +1087,17 @@ def _run(args: argparse.Namespace) -> int:
                 reasons=result.elimination_reasons,
                 maximum=result.maximum,
                 sensitivity=result.sensitivity,
+                selector=result.path,
+                engines=list(result.engines),
+                fallback_reason=result.fallback_reason,
+                main_idea=result.main_idea,
                 over_limit=len(result.over_limit),
                 below_threshold=len(result.below_threshold),
                 retained=len(available) - len(result.candidates),
             )
         else:
             print(_settings(result))
+            _path_report(False, result)
             if not result.candidates:
                 _empty(result.elimination_reasons)
             if available:

@@ -71,7 +71,7 @@ class Settings(QDialog):
         self.deep = QCheckBox(tr.SET_DEEP)
         self.deep.setToolTip(tr.DEEP_TIP)
         self.deep.setChecked(prefs.deep_analysis(settings))
-        # Shown once package 17 gives the CLI a --deep-analysis option.
+        # Visible when the CLI offers --deep/--fast (package 17).
         self.deep.setVisible(deep)
         form.addRow("", self.deep)
 

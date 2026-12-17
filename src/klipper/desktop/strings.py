@@ -216,6 +216,8 @@ FIELDS = {
     "select_only": "Yalnız seçimi kaydet (önizleme üretme)",
     "style": "Altyazı stili",
     "snap": "Hizalama",
+    "deep_analysis": "Derin analiz (yerel model; yoksa hızlı seçim)",
+    "download_models": "Derin analiz modellerini indir (~5 GB, internet gerekir)",
     "start_word": "Başlangıcı kelime kaydır (− geri)",
     "end_word": "Bitişi kelime kaydır (− geri)",
     "replace": "Bul ve değiştir (iki değer)",

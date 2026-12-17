@@ -34,10 +34,15 @@ macOS (Apple Silicon) ve [Homebrew](https://brew.sh) ile:
 ```sh
 brew install ffmpeg-full uv git && export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"
 git clone https://github.com/kayraozerk/klipper-tr.git && cd klipper-tr
-uv sync --group gui --group asr
+uv sync --group gui --group asr --group deep
 uv run hf download mlx-community/whisper-large-v3-turbo   # bir kez, ~1,5 GB, internet gerekir
+uv run klipper doctor --download-models                   # isteğe bağlı, ~5 GB: derin analiz
 uv run klipper gui                                        # masaüstü uygulaması
 ```
+
+**Derin analiz** (varsayılan açık) ana argümanları bulmak için yerel Qwen3
+modellerini (Apache-2.0) kullanır. Modeller yoksa Klipper bunu söyler ve hızlı,
+kural tabanlı seçimle devam eder. `--fast` derin analizi atlar.
 
 Terminali tercih ediyorsanız son komut yerine
 `uv run klipper auto ~/Desktop/video.mp4` çalıştırın. Klipler

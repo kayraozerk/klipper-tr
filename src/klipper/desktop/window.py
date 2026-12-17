@@ -33,6 +33,7 @@ from klipper import errors
 from klipper.application.layout import project_folder
 from klipper.cli import build_parser
 
+from . import preferences as prefs
 from . import strings as tr
 from .editor import Editor
 from .forms import Form, Tools, choose_path, registry
@@ -152,6 +153,7 @@ class Window(QMainWindow):
         self.data: dict = {}
         self.paths: list[Path] = []
         self.budget: dict | None = None
+        self.deep_notice: str | None = None
         self.phase = ""
         self.mark: tuple[float, int] | None = None
         row = QHBoxLayout()
@@ -342,8 +344,12 @@ class Window(QMainWindow):
                     revision,
                 ]
             )
-        elif command in ("transcribe", "suggest"):
+        elif command == "transcribe":
             self.run([command, folder])
+        elif command == "suggest":
+            deep = "deep_analysis" in self.home.options
+            fast = deep and not prefs.deep_analysis(self.settings)
+            self.run([command, folder, *(["--fast"] if fast else [])])
         else:
             queue = []
             # Each step expects the revision the previous step printed.
@@ -424,6 +430,7 @@ class Window(QMainWindow):
         self.paths: list[Path] = []
         self.last_line = ""
         self.budget: dict | None = None
+        self.deep_notice: str | None = None
         self.phase = ""
         self.mark = None
         self.review.player.pause()
@@ -472,6 +479,11 @@ class Window(QMainWindow):
             self.paths.append(Path(path))
         if data.get("code") == "render_budget":
             self.budget = data
+        if data.get("code") == "deep_fallback":
+            # Kayra's rule: the fast path is shown, not hidden in the log.
+            self.deep_notice = errors.message(
+                "deep_fallback", reason=data.get("fallback_reason") or ""
+            )
         if data.get("total"):
             self.progress.setRange(0, data["total"])
             self.progress.setValue(data["completed"])
@@ -631,6 +643,9 @@ class Window(QMainWindow):
             if command == "review" and self.pending_edit:
                 self.pending_edit = False
                 self.open_editor()
+        if command in ("auto", "suggest") and self.deep_notice and not code:
+            self.state.setText(f"{self.state.text()} · {self.deep_notice}"[:240])
+            self.state.setToolTip(self.deep_notice)
         if command in ("auto", "export") and self.paths:
             folder = getattr(self.review, "folder", None)
             self.results.open(self.paths, folder.parent if folder else None)

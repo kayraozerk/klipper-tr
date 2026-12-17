@@ -4,7 +4,7 @@ import csv
 import hashlib
 import json
 import shutil
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -229,6 +229,8 @@ def _write_selection(
                 "kind": detail.kind,
                 "path": detail.path,
                 "long_reason": detail.long_reason,
+                "summary": detail.summary,
+                "suggested_title": detail.suggested_title,
             }
             if detail
             else {}
@@ -250,6 +252,10 @@ def _write_selection(
             "version": SELECTION_CACHE_VERSION,
             "selector": result.path,
             "selector_version": selection.SELECTOR_VERSION,
+            "fallback_reason": result.fallback_reason,
+            "fallback_code": result.fallback_code,
+            "engines": list(result.engines),
+            "main_idea": result.main_idea,
             "transcript_digest": transcript_digest,
             "settings": {
                 "maximum": result.maximum,
@@ -271,18 +277,31 @@ def suggest(
     *,
     maximum: int | None = None,
     sensitivity: selection.Sensitivity = "balanced",
+    deep: bool = False,
+    progress: Callable[[str], None] | None = None,
 ) -> selection.SelectionResult | None:
     """Persist current proposals, preserving manual and edited candidates.
 
     ``maximum=None`` keeps every argument above the threshold (automatic).
     Active and parked edits keep their candidates available for review.
+    ``deep`` runs deep analysis when its models are available and falls
+    back to the rule path otherwise (the result names the reason). Model
+    outputs are cached under ``cache/deep``.
     """
+    from klipper.selection import pipeline
+
     before = store.open_project(folder)
     transcript = store.load_transcript(folder)
     if transcript is None:
         return None
-    result = selection.select_candidates(
-        transcript, before.annotations, maximum=maximum, sensitivity=sensitivity
+    result = pipeline.select(
+        transcript,
+        before.annotations,
+        maximum=maximum,
+        sensitivity=sensitivity,
+        deep=deep,
+        cache_dir=folder / "cache" / "deep",
+        progress=progress,
     )
     candidates = {candidate.id: candidate for candidate in result.candidates}
     for candidate in before.candidates:

@@ -35,6 +35,17 @@ Konuşma tanıma modeli yaklaşık 1,5 GB'tır. Bu adım internet gerektirir ve 
 uv run hf download mlx-community/whisper-large-v3-turbo
 ```
 
+### Derin analiz modelleri (isteğe bağlı)
+
+Derin analiz varsayılan olarak açıktır. Videonun ana argümanlarını yerel bir dil modeliyle (Qwen3, Apache-2.0) bulur. Modelleri bir kez, internet açıkken indirin (yaklaşık 5 GB; 16 GB'tan az belleği olan Mac'lerde daha küçük model, yaklaşık 2,7 GB):
+
+```sh
+uv sync --group deep
+uv run klipper doctor --download-models
+```
+
+İndirme `Ctrl+C` ile durdurulabilir; aynı komut kaldığı yerden sürer. Modeller yoksa, yüklenemezse veya bellek yetmezse Klipper "Derin analiz kullanılamadı: <neden>; hızlı seçim kullanıldı." der ve kural tabanlı hızlı seçimle devam eder. Hızlı seçimi doğrudan istemek için `--fast` kullanın. Derin analiz 20 dakikalık bir konuşmaya yaklaşık 2–5 dakika ekler; sonuç `.klipper/cache/deep/` altında saklanır, aynı dökümde `--max` veya hassasiyet değiştiğinde model yeniden çalışmaz.
+
 ## 4. Ortamı kontrol edin
 
 ```sh

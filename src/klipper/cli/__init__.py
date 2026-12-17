@@ -9,7 +9,7 @@ from pathlib import Path
 
 from klipper.domain import Range
 from klipper.media import MediaError
-from klipper.media.doctor import doctor
+from klipper.media.doctor import CheckResult, doctor
 from klipper.render import cut
 
 from . import session
@@ -26,8 +26,114 @@ def _milliseconds(value: str) -> int:
     return round(milliseconds)
 
 
-def _run_doctor(json_progress: bool) -> int:
+def _deep_checks() -> tuple[list[CheckResult], dict[str, object]]:
+    """Deep analysis readiness; missing models are a warning, never an error."""
+    from klipper.selection import models
+
+    reason = models.disabled_reason() or models.platform_reason()
+    rows = models.status()
+    chosen = models.llm_for_memory(models.memory_gb())
+    checks = []
+    for row in [] if reason else rows:
+        if not row.selected:
+            continue
+        name = f"Model: {row.spec.label}"
+        if row.installed:
+            checks.append(CheckResult(name, "ok", row.detail))
+        else:
+            checks.append(
+                CheckResult(
+                    name,
+                    "warning",
+                    f"Not downloaded (~{row.spec.download_gb:.1f} GB, "
+                    f"{row.spec.license})",
+                    "Run klipper doctor --download-models once online; "
+                    "until then fast selection is used.",
+                )
+            )
+    if reason is None and chosen is None:
+        reason = f"bellek yetersiz ({models.memory_gb():.0f} GB; en az 8 GB gerekir)"
+    if reason is None and not all(r.installed for r in rows if r.selected):
+        reason = "modeller indirilmemiş (klipper doctor --download-models)"
+    if reason:
+        checks.append(
+            CheckResult(
+                "Deep analysis",
+                "warning",
+                f"Unavailable: {reason}",
+                "Fast selection is used instead.",
+            )
+        )
+    else:
+        checks.append(CheckResult("Deep analysis", "ok", "Ready (offline)"))
+    data = {
+        "available": reason is None,
+        "reason": reason,
+        "llm": chosen.model_id if chosen else None,
+        "models": [
+            {
+                "model_id": r.spec.model_id,
+                "revision": r.spec.revision,
+                "role": r.spec.role,
+                "installed": r.installed,
+                "selected": r.selected,
+                "download_gb": r.spec.download_gb,
+                "license": r.spec.license,
+            }
+            for r in rows
+        ],
+    }
+    return checks, data
+
+
+def _download_models(json_progress: bool) -> int:
+    """Explicit, interruptible download of the pinned deep-analysis models."""
+    from klipper.errors import message
+    from klipper.selection import models
+
+    def report(text: str, **data: object) -> None:
+        print(
+            json.dumps(dict(message=text, **data), ensure_ascii=False)
+            if json_progress
+            else text,
+            flush=True,
+        )
+
+    chosen = models.llm_for_memory(models.memory_gb())
+    problem = models.platform_problem() or (
+        None if chosen is not None else models.memory_problem()
+    )
+    if problem is not None or chosen is None:
+        report(
+            message("deep_download_unavailable", reason=str(problem)),
+            code="deep_download_unavailable",
+            reason=problem.code if problem else None,
+        )
+        return 1
+    try:
+        for spec in (chosen, models.EMBEDDING):
+            models.download(spec, progress=lambda m: report(m, model=spec.model_id))
+    except KeyboardInterrupt:
+        report(message("deep_download_cancelled"), code="deep_download_cancelled")
+        return 130
+    except models.DeepUnavailable as exc:
+        report(str(exc), code=exc.code)
+        return 1
+    except (OSError, ValueError, RuntimeError) as exc:
+        report(
+            message("deep_download_failed", problem=str(exc)),
+            code="deep_download_failed",
+        )
+        return 1
+    report(message("deep_download_ready"), code="deep_download_ready")
+    return 0
+
+
+def _run_doctor(json_progress: bool, download_models: bool = False) -> int:
+    if download_models:
+        return _download_models(json_progress)
     checks = doctor()
+    deep_checks, deep = _deep_checks()
     if json_progress:
         from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper, offline
         from klipper.captions import load_style
@@ -47,10 +153,13 @@ def _run_doctor(json_progress: bool) -> int:
                     model_error=model_error,
                     offline=True,
                     font=load_style().font.path.is_file(),
+                    deep_analysis=deep,
+                    deep_checks=[asdict(c) for c in deep_checks],
                 )
             )
         )
         return int(any(c.status == "error" for c in checks))
+    checks = [*checks, *deep_checks]
     rows = [("Check", "Status", "Details", "Solution")]
     rows.extend(
         (check.name, check.status.upper(), check.detail, check.solution or "—")
@@ -81,6 +190,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--json-progress",
         action="store_true",
         help="Include local model and font checks in a JSON report",
+    )
+    doctor_parser.add_argument(
+        "--download-models",
+        action="store_true",
+        help="Download the pinned deep-analysis models (online, about 5 GB)",
     )
     cut_parser = subcommands.add_parser("cut", help="Render a vertical fit MP4")
     cut_parser.set_defaults(command_parser=cut_parser)
@@ -205,7 +319,7 @@ def main() -> int:
         print(result.model_dump_json())
         return 0
     if args.command == "doctor":
-        return _run_doctor(args.json_progress)
+        return _run_doctor(args.json_progress, args.download_models)
     if args.command == "transcribe":
         from klipper.asr import Progress, transcribe
 

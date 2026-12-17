@@ -24,9 +24,9 @@ else
 fi
 cd "$src"
 
-echo "== uv sync --group gui --group asr =="
+echo "== uv sync --group gui --group asr --group deep =="
 export UV_PROJECT_ENVIRONMENT="$tmp/venv"
-uv sync --group gui --group asr
+uv sync --group gui --group asr --group deep
 done_steps+=("uv sync")
 run() { uv run --no-sync "$@"; }
 
