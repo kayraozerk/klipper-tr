@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "records": [
+    {
+      "id": "example-record",
+      "title": "Title of the recording",
+      "type": "monolog",
+      "language": "tr",
+      "source_url": "https://www.youtube.com/watch?v=VIDEO_ID",
+      "duration_s": 600,
+      "license": "License of the source",
+      "expects_arguments": true
+    }
+  ]
+}
