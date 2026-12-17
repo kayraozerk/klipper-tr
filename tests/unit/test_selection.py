@@ -5,8 +5,17 @@ from uuid import UUID
 import pytest
 
 from klipper.domain import Annotation, Range, Sentence, Transcript
-from klipper.selection import range_with_question, select_candidates
-from klipper.selection._text import context_flags
+from klipper.selection import (
+    MAX_CLIP_MS,
+    MIN_CLIP_MS,
+    PREFERRED_MAX_MS,
+    SENSITIVITIES,
+    THRESHOLDS,
+    range_with_question,
+    select_candidates,
+    validate_maximum,
+)
+from klipper.selection._text import context_flags, thesis_strength
 
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 
@@ -36,290 +45,417 @@ def make_transcript(*entries: tuple[int, int, str, bool]) -> Transcript:
     )
 
 
-def test_sleep_monologue_yields_three_distinct_sections() -> None:
+def test_sleep_monologue_yields_distinct_points() -> None:
     transcript = Transcript.model_validate_json(
         (FIXTURES / "monolog_uyku_transcript.json").read_bytes()
     )
-    candidates = select_candidates(transcript).candidates
-    assert len(candidates) == 3
+    result = select_candidates(transcript)
+    candidates = result.candidates
+    assert len(candidates) >= 3
     assert [c.id for c in candidates] == [
         c.id for c in select_candidates(transcript).candidates
     ]
-    markers = (
-        "Peki ne yapmalıyız?",
-        "İkinci önemli nokta ışık.",
-        "Üçüncü nokta kafein.",
-        "Dördüncü nokta",
-        "Bir de şunu söylemem lazım",
-        "Son olarak öğle uykusu.",
-        "Özetleyelim",
-    )
-    assert sum(c.first_sentence.startswith(markers) for c in candidates) >= 2
+    assert candidates == sorted(candidates, key=lambda c: c.range.start_ms)
     for left, right in combinations(candidates, 2):
         assert set(left.sentence_ids).isdisjoint(right.sentence_ids)
     for candidate in candidates:
         assert not candidate.first_sentence.startswith("Merhaba arkadaşlar.")
-        assert 30_000 <= candidate.range.end_ms - candidate.range.start_ms <= 60_000
-        assert candidate.score > 0
-        assert any(flag.kind == "tavsiye" for flag in candidate.flags)
-        assert any(
-            reason.startswith("Tavsiye (") and reason.endswith(" +0")
-            for reason in candidate.reasons
+        duration = candidate.range.end_ms - candidate.range.start_ms
+        assert MIN_CLIP_MS <= duration <= PREFERRED_MAX_MS
+        assert 0 < candidate.score <= 1
+        assert candidate.score >= THRESHOLDS["rules"]["balanced"]
+        assert candidate.reasons[1].startswith("Anahtar cümle: “")
+        detail = result.details[candidate.id]
+        assert detail.path == "rules" and detail.key_sentence
+        assert len(detail.title) <= 42
+
+
+TOPICS = [
+    ("uyku", "gece", "yatak"),
+    ("kahvaltı", "sabah", "yumurta"),
+    ("yürüyüş", "park", "adım"),
+    ("kitap", "sayfa", "roman"),
+    ("tasarruf", "kumbara", "harcama"),
+    ("bahçe", "toprak", "fide"),
+    ("müzik", "nota", "piyano"),
+    ("yabancı dil", "kelime", "gramer"),
+    ("ekran", "telefon", "bildirim"),
+    ("su", "bardak", "susuzluk"),
+    ("dostluk", "arkadaş", "sadakat"),
+    ("yemek", "tencere", "tarif"),
+    ("bisiklet", "pedal", "zincir"),
+    ("matematik", "denklem", "problem"),
+    ("deniz", "dalga", "kıyı"),
+    ("resim", "fırça", "tuval"),
+    ("satranç", "piyon", "hamle"),
+    ("kamp", "çadır", "ateş"),
+    ("fotoğraf", "objektif", "ışık"),
+    ("gönüllülük", "dernek", "yardım"),
+    ("tiyatro", "sahne", "replik"),
+]
+
+
+def argument_talk(topics=TOPICS) -> Transcript:
+    """One 32-second argument per topic: transition, setup and a claim."""
+    entries = []
+    start = 0
+    for topic, part, other in topics:
+        for text in (
+            f"Şimdi {topic} konusuna gelelim.",
+            f"{topic.capitalize()} ile ilgili çoğu insan {part} meselesini hafife alıyor.",
+            f"Oysa {part} ve {other} birbirine bağlı.",
+            f"Benim gözlemim şu, {other} düzeni bozulunca {topic} da bozuluyor.",
+            f"Bu yüzden {topic} için {other} düzenine mutlaka dikkat etmek lazım.",
+        ):
+            entries.append((start, start + 6000, text, True))
+            start += 6400
+    return make_transcript(*entries)
+
+
+def test_automatic_returns_every_distinct_argument() -> None:
+    transcript = argument_talk()
+    result = select_candidates(transcript)
+    assert len(result.candidates) == 21
+    assert result.maximum is None and not result.over_limit
+    starts = [c.range.start_ms for c in result.candidates]
+    assert starts == [index * 5 * 6400 for index in range(21)]
+    assert all(c.first_sentence.startswith("Şimdi ") for c in result.candidates)
+
+
+def test_adjacent_sections_with_the_same_thesis_are_joined() -> None:
+    text = (
+        "Şimdi okulda su tasarrufu konusuna gelelim.",
+        "Okulda su tasarrufu yapmak çok önemli.",
+        "Yaşanan kuraklık yüzünden okulda her damla su değerli.",
+        "Şimdi okulda su tasarrufu için bir çözüm düşünelim.",
+        "Okulda su tasarrufu için sızıntıları gidermek şart.",
+        "Sonuç olarak okulda su tasarrufu yapmalıyız.",
+    )
+    transcript = make_transcript(
+        *((i * 8_000, (i + 1) * 8_000, line, True) for i, line in enumerate(text))
+    )
+    (candidate,) = select_candidates(transcript).candidates
+    assert candidate.range.start_ms < 24_000 < candidate.range.end_ms
+
+
+@pytest.mark.parametrize(
+    ("maximum", "expected"), [(1, 1), (10, 10), (21, 21), (50, 21)]
+)
+def test_maximum_is_an_upper_bound_only(maximum: int, expected: int) -> None:
+    result = select_candidates(argument_talk(), maximum=maximum)
+    assert len(result.candidates) == expected
+    assert len(result.over_limit) == 21 - expected
+    assert result.maximum == maximum
+
+
+@pytest.mark.parametrize("value", [0, -1, 1.5, True, "3", 1000])
+def test_invalid_maximum_is_rejected_in_turkish(value) -> None:
+    with pytest.raises(ValueError, match="1–999 arasında"):
+        validate_maximum(value)
+    with pytest.raises(ValueError):
+        select_candidates(argument_talk(TOPICS[:1]), maximum=value)
+
+
+def test_no_argument_gives_zero_clips_with_a_reason() -> None:
+    transcript = make_transcript(
+        (0, 8000, "Merhaba arkadaşlar.", True),
+        (8000, 16000, "Bugün hava güneşliydi.", True),
+        (16000, 24000, "Sokakta biraz yürüdük.", True),
+        (24000, 32000, "Sonra eve döndük.", True),
+        (32000, 40000, "Akşam yemek yedik.", True),
+    )
+    for sensitivity in SENSITIVITIES:
+        result = select_candidates(transcript, sensitivity=sensitivity)
+        assert result.candidates == []
+        assert "argüman bulunamadı" in result.elimination_reasons[0]
+        assert "eşiği" in result.elimination_reasons[0]
+
+
+def test_sensitivity_orders_the_number_of_clips() -> None:
+    transcript = Transcript.model_validate_json(
+        (FIXTURES / "monolog_uyku_transcript.json").read_bytes()
+    )
+    counts = [
+        len(select_candidates(transcript, sensitivity=level).candidates)
+        for level in ("selective", "balanced", "generous")
+    ]
+    assert counts == sorted(counts)
+    everything = select_candidates(transcript, sensitivity="generous")
+    assert len(everything.candidates) + len(everything.below_threshold) >= counts[-1]
+    with pytest.raises(ValueError, match="hassasiyet"):
+        select_candidates(transcript, sensitivity="loose")
+
+
+@pytest.mark.parametrize(
+    ("duration", "expected"),
+    [(14_999, 0), (15_000, 1), (90_000, 1), (90_001, 0)],
+)
+def test_single_argument_window_limits(duration: int, expected: int) -> None:
+    text = "Şimdi şunu söyleyeyim, düzenli uyumak şart ve erken yatmak lazım."
+    transcript = make_transcript((100, 100 + duration, text, True))
+    result = select_candidates(transcript)
+    assert len(result.candidates) == expected
+    if not expected:
+        assert "15–180" in result.elimination_reasons[-1]
+
+
+_STEPS = [
+    ("öğretmen maaşı", "öğretmenler ek işe gidiyor"),
+    ("sınıf mevcudu", "sınıflar kırk kişiyi buluyor"),
+    ("müfredat", "müfredat her yıl değişiyor"),
+    ("okul binası", "binalar eskiyor"),
+    ("veli katılımı", "veliler okula gelmiyor"),
+    ("rehberlik", "rehber öğretmen yetmiyor"),
+    ("kütüphane", "kütüphaneler kapalı kalıyor"),
+    ("laboratuvar", "deney yapılmıyor"),
+    ("ölçme", "sınavlar ezbere dayanıyor"),
+]
+
+
+def _long_argument(steps: int) -> Transcript:
+    """One coherent argument: a claim every 24 s, then a conclusion."""
+    entries = [(0, 4000, "Şimdi eğitim sistemine gelelim.", True)]
+    start = 4000
+    for topic, problem in _STEPS[:steps]:
+        for text in (
+            f"Eğitim sisteminde {topic} meselesini çözmek şart.",
+            f"Eğitim sisteminde bugün {problem}.",
+            f"Eğitim sisteminde {topic} yüzünden öğrenciler geride kalıyor.",
+            f"Eğitim sisteminde {topic} herkesi etkiliyor.",
+        ):
+            entries.append((start, start + 6000, text, True))
+            start += 6000
+    entries.append(
+        (start, start + 5000, "Bu yüzden eğitim sistemini değiştirmek lazım.", True)
+    )
+    return make_transcript(*entries)
+
+
+def test_long_clip_needs_and_names_a_reason() -> None:
+    transcript = _long_argument(5)
+    (candidate,) = select_candidates(transcript).candidates
+    duration = candidate.range.end_ms - candidate.range.start_ms
+    assert PREFERRED_MAX_MS < duration <= MAX_CLIP_MS
+    assert any(reason.startswith("Uzun (") for reason in candidate.reasons)
+    detail = select_candidates(transcript).details[candidate.id]
+    assert detail.long_reason and "90 sn" in detail.long_reason
+
+
+def test_never_longer_than_three_minutes() -> None:
+    transcript = _long_argument(9)
+    (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
+    assert candidate.range.end_ms - candidate.range.start_ms <= MAX_CLIP_MS
+
+
+@pytest.mark.parametrize("duration", [180_000, 180_001])
+def test_duration_cap_never_splits_one_argument(duration: int) -> None:
+    sentences = [
+        "Şimdi suyu neden korumamız gerektiğini anlatalım.",
+        "Su tasarrufu şart, kuraklığa hazırlık çok önemli.",
+        "Çünkü yağış azaldığında barajlarda su birikmiyor.",
+        "Su kaybı azaldığında barajlar daha uzun süre dayanır.",
+        "Bu yüzden şebekede su kaybını önlemek şart.",
+        "Sonuç olarak şehirler su tasarrufu yapmalı.",
+    ]
+    entries = [
+        (index * 30_000, (index + 1) * 30_000 if index < 5 else duration, text, True)
+        for index, text in enumerate(sentences)
+    ]
+    (candidate,) = select_candidates(make_transcript(*entries)).candidates
+    assert candidate.range.end_ms - candidate.range.start_ms <= MAX_CLIP_MS
+    assert candidate.sentence_ids[-1] == "s5"
+    assert "s2" in candidate.sentence_ids
+
+
+WATER_ARGUMENT = (
+    "Şimdi suyu neden korumamız gerektiğini anlatalım.",
+    "Su tasarrufu şart, kuraklığa hazırlık çok önemli.",
+    "Çünkü yağış azaldığında barajlarda su birikmiyor.",
+    "Su kaybı azaldığında barajlar daha uzun süre dayanır.",
+    "Bu yüzden şebekede su kaybını önlemek şart.",
+    "Sonuç olarak şehirler su tasarrufu yapmalı.",
+)
+
+
+@pytest.mark.parametrize("sentence_ms", [5_000, 8_000])
+@pytest.mark.parametrize("duration", [180_000, 180_001])
+def test_one_argument_never_becomes_two_clips(duration: int, sentence_ms: int) -> None:
+    # Long sentences leave a cohesion valley before the conclusion; the
+    # conclusion used to open a second clip together with the next remark.
+    entries = [
+        (index * 30_000, (index + 1) * 30_000 if index < 5 else duration, text, True)
+        for index, text in enumerate(WATER_ARGUMENT)
+    ]
+    start = duration + 1_000
+    for index, text in enumerate(
+        (
+            "Bunu yapmak kolay değil.",
+            "Ama yapılması gereken belli.",
+            "Önemli olan başlamak.",
         )
+    ):
+        begin = start + index * sentence_ms
+        entries.append((begin, begin + sentence_ms - 400, text, True))
+    result = select_candidates(make_transcript(*entries), sensitivity="balanced")
+    water = {f"s{index}" for index in range(len(WATER_ARGUMENT))}
+    clips = [
+        candidate
+        for candidate in [*result.candidates, *result.below_threshold]
+        if water & set(candidate.sentence_ids)
+    ]
+    assert len(clips) == 1
+    (clip,) = clips
+    assert clip in result.candidates
+    assert clip.range.end_ms - clip.range.start_ms <= MAX_CLIP_MS
+    assert {"s1", "s5"} <= set(clip.sentence_ids)
+    assert set(clip.sentence_ids) <= water
 
 
-@pytest.mark.parametrize(
-    "opening",
-    [
-        "İlk olarak, ışık.",
-        "Birinci kural erken kalkmak.",
-        "İKİNCİ ÖNEMLİ ADIM.",
-        "Üçüncü nokta kafein.",
-        "Dördüncü adım yürüyüş.",
-        "Beşinci önemli kural.",
-        "Son olarak öğle uykusu.",
-        "Bir de şunu ekleyelim.",
-        "Peki, devam edelim.",
-        "Gelelim akşam rutinine.",
-        "Özetleyelim.",
-        "Özetle, düzen önemli.",
-        "Bugünkü konumuz uyku.",
-    ],
-)
-def test_section_marker_rewards_both_sides_of_boundary(opening: str) -> None:
+def test_short_argument_stays_short_without_reason() -> None:
+    transcript = argument_talk(TOPICS[:2])
+    for candidate in select_candidates(transcript).candidates:
+        assert candidate.range.end_ms - candidate.range.start_ms <= PREFERRED_MAX_MS
+        assert not any(reason.startswith("Uzun (") for reason in candidate.reasons)
+
+
+def test_rhetorical_question_does_not_outrank_claims() -> None:
+    """In a monologue a question opens a point; it is not an interview."""
     transcript = make_transcript(
-        (0, 30_000, "Önceki konu burada bitti.", True),
-        (31_000, 61_000, opening, True),
+        (0, 3000, "Peki neden?", True),
+        (3000, 12000, "Çünkü insanlar yoruldu ve dağıldı.", True),
+        (12000, 20000, "Herkes kendi işine baktı.", True),
+        (20000, 23000, "Şimdi asıl meseleye gelelim.", True),
+        (23000, 32000, "Dinlenmek her şeyden önemli.", True),
+        (32000, 41000, "Bu yüzden haftada bir gün tatil şart.", True),
     )
-    next_section, previous = select_candidates(transcript).candidates
-    assert "Bölüm başlangıcı +2" in next_section.reasons
-    assert "Bölüm sonu +1" in previous.reasons
+    result = select_candidates(transcript, sensitivity="generous")
+    best = max(result.candidates, key=lambda c: c.score)
+    assert best.first_sentence == "Şimdi asıl meseleye gelelim."
+    assert all(detail.kind != "soru-cevap" for detail in result.details.values())
+    assert all(
+        "Soru ve cevabı tam" not in candidate.reasons
+        for candidate in [*result.candidates, *result.below_threshold]
+    )
 
 
-@pytest.mark.parametrize(
-    ("first", "last"),
-    [
-        ("Merhaba arkadaşlar.", "Konu bu."),
-        ("Konu bu.", "Sağlıklı günler dilerim."),
-        ("Konu bu.", "İzlediğiniz için teşekkür ederim."),
-    ],
-)
-def test_greeting_or_sign_off_costs_one_point(first: str, last: str) -> None:
-    transcript = make_transcript((0, 15_000, first, True), (15_000, 30_000, last, True))
-    (candidate,) = select_candidates(transcript).candidates
-    assert candidate.score == 1
-    assert "Selamlama veya kapanış -1" in candidate.reasons
-    assert not candidate.flags
+def test_numbers_are_not_rewarded() -> None:
+    listing = make_transcript(
+        (0, 8000, "İlk 100 kişi 3 yıl çalıştı.", True),
+        (8000, 16000, "Sonra 200 kişi 5 yıl çalıştı.", True),
+        (16000, 24000, "Toplam 4000 saat oldu.", True),
+    )
+    assert select_candidates(listing).candidates == []
 
 
-@pytest.mark.parametrize(
-    "sentence",
-    [
-        "6 saat sürer.",
-        "20 dakika yeter.",
-        "Saat 2 oldu.",
-        "Yani 6 saat bekleyin.",
-        "Yarım saat geçti.",
-        "Ekranı kapatın.",
-        "Su için.",
-        "Çünkü hava karardı.",
-        "Yani zaman daraldı.",
-        "Bu yüzden geç kaldık.",
-    ],
-)
-def test_information_density_counts_sentences_once(sentence: str) -> None:
+def test_anecdote_counts_as_an_argument() -> None:
     transcript = make_transcript(
-        (0, 10_000, sentence, True),
-        (10_000, 20_000, "Uyku için ortam hazır.", True),
-        (20_000, 30_000, "Sonuç olarak her şey yolunda.", True),
+        (0, 4000, "Bir gün babam beni köye götürdü.", True),
+        (4000, 9000, "Köyde okul yoktu.", True),
+        (9000, 14000, "Çocuklar tarlada çalışıyordu.", True),
+        (14000, 19000, "Babam orada okumak için yalvardı.", True),
+        (19000, 24000, "Sonunda şehre gitti.", True),
+        (24000, 30000, "Okumak hayatı değiştirir, bunu asla unutmamak lazım.", True),
     )
-    (candidate,) = select_candidates(transcript).candidates
-    assert "Bilgi yoğunluğu +1" in candidate.reasons
-    assert "Bölüm sonu +1" in candidate.reasons
-    transcript.sentences[1].text = "Yani 20 dakika bekleyin."
-    (denser,) = select_candidates(transcript).candidates
-    assert "Bilgi yoğunluğu +2" in denser.reasons
+    result = select_candidates(transcript)
+    (candidate,) = result.candidates
+    assert result.details[candidate.id].kind == "anekdot"
+    assert "Hikâye veya anekdot" in candidate.reasons
 
 
-def test_ranks_annotated_answer_and_uses_editorial_topic_and_text():
+def test_repeated_thesis_is_kept_once() -> None:
+    claim = "Milli olmak için evrensel olmak şart."
+    transcript = make_transcript(
+        (0, 3000, "Şimdi bir söz söyleyeyim.", True),
+        (3000, 9000, claim, True),
+        (9000, 18000, "Bunu herkes duymalı.", True),
+        (18000, 24000, "Bakın ekonomi de böyle işler.", True),
+        (60000, 63000, "Şimdi toparlayalım.", True),
+        (63000, 69000, claim, True),
+        (69000, 78000, "Dünyayı tanımadan olmaz.", True),
+    )
+    result = select_candidates(transcript, sensitivity="generous")
+    keys = [result.details[c.id].key_sentence for c in result.candidates]
+    assert keys.count(claim) == 1
+
+
+def test_candidate_id_ignores_order_and_follows_content() -> None:
+    transcript = argument_talk(TOPICS[:3])
+    first = select_candidates(transcript).candidates
+    capped = select_candidates(transcript, maximum=1).candidates
+    assert capped[0].id in {c.id for c in first}
+    changed = transcript.model_copy(deep=True)
+    changed.sentences[1].text = "Başka bir cümle."
+    assert select_candidates(changed).candidates[0].id != first[0].id
+
+
+def test_editorial_topic_and_corrected_text_are_used():
     transcript = make_transcript(
         (0, 30_000, "Bugün stüdyodayız.", True),
         (40_000, 45_000, "Bu yıl ne değişti?", True),
         (45_000, 76_000, "Veriler güncellendi.", True),
-        (90_000, 120_000, "Yarın yeniden buluşacağız.", True),
-        (130_000, 160_000, "Yeni yayın başladı.", True),
     )
     annotations = [
+        Annotation(sentence_id="s0", speaker="sunucu", topics=[]),
         Annotation(sentence_id="s1", speaker="sunucu", topics=[]),
         Annotation(
             sentence_id="s2",
             speaker="konuk",
-            corrected_text="İşsizlik oranı düştü.",
+            corrected_text="İşsizlik oranı düştü, bu çok önemli.",
             topics=["İşgücü Piyasası"],
         ),
-        Annotation(sentence_id="s3", speaker="sunucu", topics=[]),
     ]
-
     result = select_candidates(transcript, annotations, topics=["İŞGÜCÜ PİYASASI"])
-
-    assert result.elimination_reasons == []
-    assert len(result.candidates) == 3
-    first, second, third = result.candidates
-    assert first.sentence_ids == ["s1", "s2"]
-    assert first.score == 9
-    assert first.reasons == [
-        "Konu eşleşmesi +3",
-        "Konuk etiketi +2",
-        "Temiz başlangıç +1",
-        "Temiz bitiş +1",
-        "Bölüm başlangıcı +2",
-    ]
-    assert (second.range.start_ms, third.range.start_ms) == (0, 130_000)
+    best = max(result.candidates, key=lambda c: c.score)
+    assert "s2" in best.sentence_ids
+    assert "Konu eşleşmesi" in best.reasons
+    assert any("İşsizlik oranı düştü" in r for r in best.reasons)
 
 
-def test_unlabeled_exchange_gets_question_and_answer_bonus():
+def test_interview_answer_with_its_question_is_an_argument():
     transcript = make_transcript(
         (0, 4_000, "İstihdam nasıl değişti?", True),
         (4_000, 30_000, "Yeni işler açıldı.", True),
     )
-
-    (candidate,) = select_candidates(transcript, topics=["istihdam"]).candidates
-
+    annotations = [
+        Annotation(sentence_id="s0", speaker="sunucu", topics=[]),
+        Annotation(sentence_id="s1", speaker="konuk", topics=[]),
+    ]
+    (candidate,) = select_candidates(transcript, annotations).candidates
     assert candidate.first_sentence == "İstihdam nasıl değişti?"
-    assert candidate.score == 9
-    assert "Soru dahil ve cevap tam +2" in candidate.reasons
-    assert "Konu eşleşmesi +3" in candidate.reasons
+    assert "Soru ve cevabı tam" in candidate.reasons
 
 
-@pytest.mark.parametrize("with_question", [True, False])
-def test_incomplete_answer_yields_no_candidates(with_question: bool):
-    entries = [
-        (5_000, 37_000, "Gelirler bu ay düştü.", True),
-        (37_000, 44_000, "Bunun nedeni ise", False),
-    ]
-    if with_question:
-        entries.insert(0, (0, 5_000, "Gelir durumu nedir?", True))
-    else:
-        entries.pop(0)
-        entries[0] = (0, 35_000, "Gelirler bu ay", False)
+def test_answer_without_its_question_is_flagged():
+    transcript = make_transcript(
+        (0, 3_000, "Peki neden?", True),
+        (3_000, 4_000, "Hmm.", True),
+        (4_000, 30_000, "Gelirler azaldı; tasarruf şart ve bütçe önemli.", True),
+    )
+    transcript.sentences[1].flags.append("unreliable:repetition")
+    (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
+    assert candidate.sentence_ids == ["s2"]
 
-    result = select_candidates(make_transcript(*entries))
 
+def test_context_dependent_opening_warns():
+    transcript = make_transcript(
+        (0, 15_000, "Evet, gelirler azaldı ve tasarruf şart.", True),
+        (15_000, 30_000, "Bu yüzden bütçeyi korumak çok önemli.", True),
+    )
+    (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
+    assert ("soru_eksik", "Evet") in [(f.kind, f.match) for f in candidate.flags]
+
+
+def test_incomplete_sentences_are_never_clipped():
+    transcript = make_transcript(
+        (0, 35_000, "Gelirler bu ay", False),
+        (35_000, 44_000, "Bunun nedeni ise", False),
+    )
+    result = select_candidates(transcript)
     assert result.candidates == []
-    message = "cevap eksik" if with_question else "eksik veya boş cümle"
-    assert any(message in reason for reason in result.elimination_reasons)
+    assert any("eksik veya boş cümle" in r for r in result.elimination_reasons)
 
 
-def test_excluding_question_keeps_complete_answer_with_context_warning():
-    transcript = make_transcript(
-        (0, 10_001, "Peki neden?", True),
-        (10_001, 60_001, "Gelirler azaldı.", True),
-    )
-
-    (candidate,) = select_candidates(transcript).candidates
-
-    assert candidate.sentence_ids == ["s1"]
-    assert [(flag.kind, flag.match) for flag in candidate.flags] == [
-        ("soru_eksik", "Peki neden?")
-    ]
-    assert candidate.score == 2
-    assert "Soru eksik (Peki neden?) +0" in candidate.reasons
-
-
-def test_context_dependent_opening_warns_without_a_known_question():
-    transcript = make_transcript((0, 30_000, "Evet, gelirler azaldı.", True))
-
-    (candidate,) = select_candidates(transcript).candidates
-
-    assert [(flag.kind, flag.match) for flag in candidate.flags] == [
-        ("soru_eksik", "Evet")
-    ]
-
-
-def test_answer_just_over_one_minute_allows_whole_sentences():
-    transcript = make_transcript(
-        (0, 5_000, "Neden değişti?", True),
-        (5_000, 36_000, "İlk neden talep artışı.", True),
-        (36_000, 66_000, "İkinci neden maliyet artışı.", True),
-    )
-
-    result = select_candidates(transcript)
-
-    assert [candidate.sentence_ids for candidate in result.candidates] == [
-        ["s0", "s1"],
-        ["s2"],
-    ]
-    assert result.candidates[0].score == 3
-    assert result.candidates[1].score == 2
-
-
-@pytest.mark.parametrize(
-    ("duration", "expected"), [(29_999, 0), (30_000, 1), (60_000, 1), (60_001, 0)]
-)
-def test_window_duration_is_inclusive(duration: int, expected: int):
-    transcript = make_transcript((100, 100 + duration, "Ücretler arttı.", True))
-
-    result = select_candidates(transcript)
-
-    assert len(result.candidates) == expected
-    assert bool(result.elimination_reasons) == (expected == 0)
-
-
-@pytest.mark.parametrize(
-    ("second", "expected"),
-    [
-        ("Dört üç iki bir altı.", [0, 140_000]),
-        ("Dört üç iki altı.", [0, 140_000, 70_000]),
-    ],
-)
-def test_jaccard_threshold_and_distant_tie_break(second: str, expected: list[int]):
-    transcript = make_transcript(
-        (0, 30_000, "Bir, iki üç dört.", True),
-        (70_000, 100_000, second, True),
-        (140_000, 170_000, "Bambaşka metin.", True),
-    )
-    result = select_candidates(transcript)
-
-    assert [candidate.range.start_ms for candidate in result.candidates] == expected
-
-
-@pytest.mark.parametrize(("overlap", "expected"), [(4_500, 2), (4_501, 1)])
-def test_overlap_limit_is_15_percent_of_shorter_clip(overlap: int, expected: int):
-    transcript = make_transcript(
-        (0, 30_000, "Yağmur başladı.", True),
-        (30_000 - overlap, 80_000 - overlap, "Kentte ulaşım durdu.", True),
-    )
-
-    assert len(select_candidates(transcript).candidates) == expected
-
-
-def test_short_shared_sentence_blocks_otherwise_distinct_clips() -> None:
-    transcript = make_transcript(
-        (0, 29_500, "Gün ışığının etkisini gördük.", True),
-        (29_500, 31_000, "Gece oldu.", True),
-        (31_000, 60_500, "Kafein uykuyu geciktirdi.", True),
-    )
-    (candidate,) = select_candidates(transcript).candidates
-    assert candidate.sentence_ids == ["s0", "s1"]
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["Almayın", "yapma", "gelmedi", "gelmeyecek", "Değil", "yok", "asla", "sakın"],
-)
-def test_negation_flag_preserves_matched_expression(text: str):
-    transcript = make_transcript((0, 30_000, f"{text} diye uyardı.", True))
-
-    (candidate,) = select_candidates(transcript).candidates
-
-    assert any(
-        flag.kind == "olumsuzluk" and flag.match == text for flag in candidate.flags
-    )
-    assert candidate.score == 2
-    assert f"Olumsuzluk ({text}) +0" in candidate.reasons
-
-
-def test_context_flags_from_corrected_text():
+def test_flags_are_reported_with_the_matched_text():
     transcript = make_transcript((0, 30_000, "Toplantı yapıldı.", True))
     annotations = [
         Annotation(
@@ -329,9 +465,9 @@ def test_context_flags_from_corrected_text():
             topics=[],
         )
     ]
-
-    (candidate,) = select_candidates(transcript, annotations).candidates
-
+    (candidate,) = select_candidates(
+        transcript, annotations, sensitivity="generous"
+    ).candidates
     assert {(flag.kind, flag.match) for flag in candidate.flags} == {
         ("kisi_kurum_adi", "Mehmet Ş."),
         ("olumsuzluk", "almayın"),
@@ -340,67 +476,16 @@ def test_context_flags_from_corrected_text():
         ("tavsiye", "almalısınız"),
     }
     assert candidate.first_sentence == annotations[0].corrected_text
-    assert candidate.score == 4
-    assert "Bilgi yoğunluğu +2" in candidate.reasons
-    assert sum(reason.endswith(" +0") for reason in candidate.reasons) == 3
     for flag in candidate.flags:
         assert any(flag.match in reason for reason in candidate.reasons)
 
 
-@pytest.mark.parametrize("tagged", [False, True])
-def test_three_minute_answer_allows_excerpts(tagged: bool):
-    transcript = make_transcript(
-        (0, 5000, "Neler oldu?", True),
-        *(
-            (5000 + i * 15000, 20000 + i * 15000, f"Veri {i} açıklandı.", True)
-            for i in range(12)
-        ),
-    )
-    annotations = (
-        [
-            Annotation(sentence_id=f"s{i}", speaker="konuk", topics=[])
-            for i in range(1, 13)
-        ]
-        if tagged
-        else []
-    )
-    candidates = select_candidates(transcript, annotations).candidates
-    assert candidates
-    assert any(candidate.range.start_ms > 5000 for candidate in candidates)
-    for candidate in candidates:
-        assert 30000 <= candidate.range.end_ms - candidate.range.start_ms <= 60000
-        assert "Soru dahil ve cevap tam +2" not in candidate.reasons
-        if candidate.range.start_ms:
-            assert ("soru_eksik", "Neler oldu?") in [
-                (f.kind, f.match) for f in candidate.flags
-            ]
-
-
-@pytest.mark.parametrize("connector", ["Ama", "Ve", "Çünkü", "Yani", "Bu yüzden"])
-def test_excerpt_boundaries(connector: str):
-    transcript = make_transcript(
-        (0, 5000, "Neden?", True),
-        (5000, 40000, "Talep arttı.", True),
-        (40000, 75000, f"{connector} fiyatlar yükseldi.", True),
-        (75000, 110000, "Sonuç olarak maliyet arttı.", True),
-        (110000, 145000, "Konuyu kapattık.", True),
-    )
-    candidates = select_candidates(transcript, topics=["fiyatlar"]).candidates
-    by_end = {candidate.range.end_ms: candidate for candidate in candidates}
-    assert "Temiz başlangıç +1" not in by_end[75000].reasons
-    assert ("Temiz bitiş +1" in by_end[75000].reasons) == (connector == "Bu yüzden")
-    assert "Temiz bitiş +1" in by_end[110000].reasons
-
-
-def test_negations_keep_all_matches_without_penalty():
-    words = (
-        "değil değildir değildi yok yoktur yoktu bilmem gelmem yapmam almayın".split()
-    )
-    transcript = make_transcript((0, 30000, " ".join(words), True))
-    (candidate,) = select_candidates(transcript).candidates
-    assert candidate.score == 2
-    assert [flag.match for flag in candidate.flags] == words
-    assert all(word in candidate.reasons[-1] for word in words)
+@pytest.mark.parametrize(
+    "text",
+    ["Almayın", "yapma", "gelmedi", "gelmeyecek", "Değil", "yok", "asla", "sakın"],
+)
+def test_negation_flag_preserves_matched_expression(text: str):
+    assert ("olumsuzluk", text) in list(context_flags(f"{text} diye uyardı."))
 
 
 @pytest.mark.parametrize(
@@ -414,23 +499,32 @@ def test_negations_keep_all_matches_without_penalty():
     ],
 )
 def test_verbal_nouns_and_address_are_neutral(phrase: str):
-    transcript = make_transcript((0, 30000, f"Bakın, {phrase} önemli.", True))
-    assert select_candidates(transcript).candidates[0].flags == []
+    assert list(context_flags(f"Bakın, {phrase} önemli.")) == []
 
 
 def test_names_exclude_sentence_openers():
-    transcript = make_transcript(
-        (
-            0,
-            30000,
-            "Bugün Ankara konuşuldu. Sonuçta Türkiye kazandı. Bunu Erdoğan söyledi.",
-            True,
-        )
-    )
-    (candidate,) = select_candidates(transcript).candidates
-    assert [
-        flag.match for flag in candidate.flags if flag.kind == "kisi_kurum_adi"
-    ] == ["Ankara", "Türkiye", "Erdoğan"]
+    text = "Bugün Ankara konuşuldu. Sonuçta Türkiye kazandı. Bunu Erdoğan söyledi."
+    assert [m for k, m in context_flags(text) if k == "kisi_kurum_adi"] == [
+        "Ankara",
+        "Türkiye",
+        "Erdoğan",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "strength"),
+    [
+        ("Motivasyon içeriden gelmek zorunda.", 1),
+        ("Milli olmak için evrensel olmak şart.", 1),
+        ("En az bir yabancı dil bilin.", 1),
+        ("Eğitiminize önem verin, bu çok önemli.", 2),
+        ("Kıpırdayamıyor kadın.", 0),
+        ("Okulun bahçesi büyüktü.", 0),
+        ("Satın alma süreci uzadı.", 0),
+    ],
+)
+def test_thesis_cues(text: str, strength: int):
+    assert thesis_strength(text) == strength
 
 
 _VERBAL_NOUNS = [
@@ -495,28 +589,37 @@ def test_name_with_title_stays_one_name():
 
 def test_unreliable_intervals_are_excluded_and_counted() -> None:
     transcript = make_transcript(
-        (0, 15_000, "İlk bölüm.", True),
+        (0, 15_000, "İlk bölüm önemli.", True),
         (15_000, 20_000, "Yolun.", True),
-        (19_000, 50_000, "İkinci bölüm.", True),
+        (19_000, 50_000, "İkinci bölüm şart, bu çok önemli.", True),
     )
     transcript.sentences[1].flags.extend(
         ["unreliable:repetition", "unreliable:english"]
     )
-    result = select_candidates(transcript)
+    result = select_candidates(transcript, sensitivity="generous")
     assert result.candidates == []
     assert "güvenilmez döküm: 1 cümle." in result.elimination_reasons
     transcript.sentences[2].range.start_ms = 20_000
-    (candidate,) = select_candidates(transcript).candidates
+    (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
     assert candidate.sentence_ids == ["s2"]
 
 
-def test_question_extension_cannot_restore_an_unreliable_sentence() -> None:
+def test_question_extension_respects_limits_and_reliability() -> None:
     transcript = make_transcript(
         (0, 5_000, "What is the answer?", True),
-        (5_000, 35_000, "Sonuç bu sabah açıklandı.", True),
+        (5_000, 35_000, "Sonuç açıklandı; bu önemli ve izlemek şart.", True),
     )
     transcript.sentences[0].flags.append("unreliable:english")
-    (answer,) = select_candidates(transcript).candidates
+    (answer,) = select_candidates(transcript, sensitivity="generous").candidates
     assert answer.sentence_ids == ["s1"]
     with pytest.raises(ValueError, match="güvenilmez döküm"):
         range_with_question(answer, transcript, [])
+    transcript.sentences[0].flags.clear()
+    assert range_with_question(answer, transcript, []) == Range(
+        start_ms=0, end_ms=35_000
+    )
+    long_answer = answer.model_copy(
+        update={"range": Range(start_ms=5_000, end_ms=181_000)}
+    )
+    with pytest.raises(ValueError, match="180 saniye"):
+        range_with_question(long_answer, transcript, [])

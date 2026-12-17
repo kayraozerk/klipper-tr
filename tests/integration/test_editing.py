@@ -33,9 +33,9 @@ def calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
             ("Nasıl", 5000, 5400),
             ("başladınız?", 11000, 12000),
             ("Atölyeyi", 14000, 14400),
-            ("açtık", 18000, 18400),
-            ("ve", 27000, 27400),
-            ("çalıştık.", 45400, 46000),
+            ("açmak", 18000, 18400),
+            ("şart.", 27000, 27400),
+            ("Çalışmalıyız.", 45400, 46000),
         ]
     ]
 
@@ -412,3 +412,64 @@ def test_question_toggle_keeps_corrections(
     narrow = store.open_project(project).edit
     assert narrow.range == answer.range
     assert [cue.text for cue in narrow.cues][:2] == ["Elle", "İkinci elle"]
+
+
+def test_legacy_edited_candidate_survives_repeated_selection(
+    project: Path, run_cli: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    before = store.open_project(project)
+    legacy = before.candidates[0].model_copy(update={"id": "legacy-candidate"})
+    store.save_project(project, before.model_copy(update={"candidates": [legacy]}))
+    folder = str(project)
+    assert run_cli("edit", folder, legacy.id, "--start", "6", "--snap", "free") == 0
+    for _ in range(2):
+        assert run_cli("suggest", folder, "--max", "1") == 0
+        assert legacy.id in capsys.readouterr().out
+        assert run_cli("review", folder, "1", "--select-only") == 0
+    assert run_cli("review", folder, legacy.id, "--select-only") == 0
+    resumed = store.open_project(project)
+    assert resumed.edit.candidate_id == legacy.id
+    assert resumed.edit.range.start_ms == 6000
+
+
+def test_hard_duration_limit_on_edit_restore_and_render(
+    project: Path, run_cli: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    from klipper.application import session
+
+    before = store.open_project(project)
+    source = before.source.model_copy(
+        update={"duration_ms": 200_000, "section": Range(start_ms=0, end_ms=200_000)}
+    )
+    store.save_project(project, before.model_copy(update={"source": source}))
+    candidate = before.candidates[0]
+    folder = str(project)
+    assert run_cli("edit", folder, candidate.id, "--end", "185", "--snap", "free") == 0
+    at_limit = store.open_project(project)
+    assert at_limit.edit.range == Range(start_ms=5_000, end_ms=185_000)
+    assert run_cli("edit", folder, "--end", "185.001", "--snap", "free") == 1
+    assert "180 saniye" in capsys.readouterr().err
+    assert store.open_project(project) == at_limit
+
+    invalid = at_limit.edit.model_copy(
+        update={"range": Range(start_ms=5_000, end_ms=185_001)}
+    )
+    store.save_project(project, at_limit.model_copy(update={"edit": invalid}))
+    with pytest.raises(ValueError, match="180 saniye"):
+        application.proof(project, quick=True)
+    with pytest.raises(ValueError, match="180 saniye"):
+        application.proof(project)
+    with pytest.raises(ValueError, match="180 saniye"):
+        application.export(project)
+
+    current = store.open_project(project)
+    store.save_project(project, current.model_copy(update={"edit": None}))
+    parked = session._parked(project, candidate.id)
+    parked.parent.mkdir(parents=True, exist_ok=True)
+    store.atomic_write_json(parked, invalid)
+    assert run_cli("review", folder, candidate.id, "--select-only") == 1
+    assert "180 saniye" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="180 saniye"):
+        session.select_edit(project, candidate)
+    assert store.open_project(project).edit is None
+    assert run_cli("edit", folder, candidate.id, "--end", "185", "--snap", "free") == 0

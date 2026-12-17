@@ -12,6 +12,18 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket). If the first instance cannot be reached, the launch retries the lock and then opens its own window.
+- Clip count is decided per recording: by default (**Otomatik**) every main argument above the threshold becomes a clip; `--max N` on `auto`, `suggest` and `bench` is a hard upper limit only (fewer clips when fewer arguments are found, 0 with a Turkish reason when none). `--max` accepts whole numbers from 1 to 999 in the CLI and desktop.
+- `--sensitivity selective|balanced|generous` (Seçici / Dengeli / Cömert, default balanced) on `auto`, `suggest` and `bench`. Desktop tool forms pick up both options from the CLI; the main menu no longer passes a fixed count.
+- Argument metadata (title from the speaker's own key sentence, key sentence, confidence, kind, selector path, the reason for a long clip) and below-threshold or over-limit candidates are stored in a versioned `.klipper/cache/selection.json`; `project.json` keeps the v1 shape, so Klipper 1.0 still opens it.
+- Render budget: when the estimated render time of the remaining clips exceeds 10 minutes, `auto` asks in a terminal and needs `--yes` when unattended (JSON event `code: render_budget`). The `auto` summary and JSON progress report planned, reused, new and failed clips.
+- A hand-corrected edit is parked in `.klipper/cache/edits/` when another candidate takes the single edit slot and comes back when that candidate is opened again.
+
+### Changed
+
+- New rule-based argument selector: lexical-cohesion segmentation with spoken transitions, thesis and conclusion cues, anecdotes counted as arguments, rhetorical questions treated as section openers (not interview exchanges), no reward for numbers, repeated claims kept once, and a composite 0–1 confidence calibrated for the rule path. Candidate IDs follow the range and transcript content, not order or title.
+- Clip length is 15–90 s by preference and at most 180 s; a clip longer than 90 s is chosen only when the argument's setup and conclusion need it and says why ("Uzun (…)"). Editing, review, proof and export enforce the 180 s ceiling.
+- **Breaking for scripts:** `klipper auto` now defaults to `--no-use-permission`, like the desktop app. Add `--use-permission` to existing scripts that relied on the old default.
+- Resuming `auto` matches exports by candidate ID and the current edit's render key (range, captions, framing). Stale exports count toward the render budget. Active and parked edits stay available for review by ID at every limit.
 
 ### Fixed
 
@@ -20,6 +32,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Readers create the shared lock for older project directories when possible and retry an inconsistent snapshot on read-only storage. Project writes give brief reads time to finish. Recovery syncs visible archives and their parent directories before clearing the pending record. `auto` checks the source before opening a project for recovery.
 - Desktop cancel sends SIGINT and escalates to SIGKILL after 1.5 s. It verifies the live CLI child and its session before signalling the group. If the CLI has exited, it signals only previously recorded members whose process identity and session still match. Cancellation and restart are tested against a 3-second deadline.
 - Lock conflicts (`BlockingIOError`, errno 35 on macOS) are reported in plain Turkish instead of raw "Resource temporarily unavailable" text.
+- One argument never yields two clips: a conclusion sentence cut off by a cohesion valley stays with the argument it concludes, and a short point no longer borrows sentences from a neighbouring argument that has its own clip.
+- Resuming `auto` reuses an earlier output only after checking, at the moment of use, the source SHA-256 and the receipt's source and render key against the current edit. A source changed after planning is reported in Turkish and no output is counted as reused.
 
 ## [1.0.0] - 2026-12-16
 

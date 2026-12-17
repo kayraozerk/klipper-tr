@@ -72,7 +72,7 @@ Full guide (in Turkish): [docs/kullanim.md](docs/kullanim.md).
 flowchart LR
     A[Video file<br/>with an audio stream] --> B[Pick audio track<br/>and language check]
     B --> C[Offline transcription<br/>Whisper on MLX]
-    C --> D[Clip candidates<br/>30-60 s, with reasons and warnings]
+    C --> D[One clip per main argument<br/>15-90 s, up to 180 s, with reasons]
     D --> E[Edit<br/>times, captions, names]
     E --> F[Proof<br/>watch the full clip]
     F --> G[Approve]

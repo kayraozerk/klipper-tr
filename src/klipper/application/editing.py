@@ -23,14 +23,16 @@ from klipper.domain import (
     Word,
 )
 from klipper.media import probe
+from klipper.selection import MAX_CLIP_MS, MIN_CLIP_MS, validate_clip_duration
 
 from . import framing as framing_
 from .recipe import _track
-from .session import STALE, _candidate
+from .session import STALE, _candidate, _save_edit, candidate_edit
 
 Snap = Literal["word", "sentence", "free"]
-MIN_DURATION_MS = 30_000
-MAX_DURATION_MS = 60_000
+# Clip length limits shared with selection: 15–90 s preferred, 180 s at most.
+MIN_DURATION_MS = MIN_CLIP_MS
+MAX_DURATION_MS = MAX_CLIP_MS
 _STEP = 10  # ASS timestamps have centisecond precision.
 _ANY = Range(start_ms=0, end_ms=1)
 CROP_ONLY = "--crop yalnız sabit kırpma (--frame crop) ile kullanılabilir."
@@ -107,7 +109,7 @@ class State:
 
     @property
     def duration_ok(self) -> bool:
-        """Report whether the clip is within the 30–60 second target."""
+        """Report whether the clip is within the 15–180 second limits."""
         return MIN_DURATION_MS <= self.duration_ms <= MAX_DURATION_MS
 
     @property
@@ -134,7 +136,7 @@ class State:
             items.append("Bitiş cümle ortasında.")
         if not self.duration_ok:
             items.append(
-                f"Süre {self.duration_ms / 1000:.1f} sn; hedef 30–60 sn aralığı."
+                f"Süre {self.duration_ms / 1000:.1f} sn; klip 15–180 sn arasında olmalı."
             )
         overflow = sum(cue.overflow for cue in self.cues)
         fast = sum(cue.fast for cue in self.cues)
@@ -162,19 +164,6 @@ def _target(project: Project, reference: str | None) -> Candidate:
     if reference is None and project.edit is not None:
         reference = project.edit.candidate_id
     return _candidate(project, reference)
-
-
-def _edit_for(project: Project, candidate: Candidate) -> Edit:
-    if project.edit is not None and project.edit.candidate_id == candidate.id:
-        return project.edit.model_copy(deep=True)
-    return Edit(
-        candidate_id=candidate.id,
-        range=candidate.range,
-        layout="fit",
-        protected_regions=[],
-        style_id="reels",
-        cues=[],
-    )
 
 
 def _inside(transcript: Transcript, ms: int) -> bool:
@@ -241,7 +230,7 @@ def state(folder: Path, reference: str | None = None) -> State:
     project = store.open_project(folder)
     transcript = _transcript(folder)
     candidate = _target(project, reference)
-    edit = _edit_for(project, candidate)
+    edit = candidate_edit(folder, project, candidate)
     return _state(folder, project, candidate, edit, transcript, _fps(folder, project))
 
 
@@ -314,7 +303,9 @@ def _range(
         raise ValueError("Başlangıç bitişten önce olmalı.")
     if start < section.start_ms or end > section.end_ms:
         raise ValueError("Klip seçilen bölümün dışına taşamaz.")
-    return Range(start_ms=start, end_ms=end)
+    interval = Range(start_ms=start, end_ms=end)
+    validate_clip_duration(interval)
+    return interval
 
 
 def _cue(interval: Range, text: str, transcript: Transcript) -> Cue:
@@ -600,7 +591,7 @@ def apply(
     transcript = _transcript(folder)
     candidate = _target(before, reference)
     project = before.model_copy(deep=True)
-    edit = _edit_for(project, candidate)
+    edit = candidate_edit(folder, before, candidate)
     if changes.style is not None:
         captions.load_style(changes.style)
         edit.style_id = changes.style
@@ -639,7 +630,7 @@ def apply(
         include_question=same and state_before.include_question and not moved,
         context_ms=state_before.context_ms if same else 10_000,
     )
-    saved = store.save_project(folder, project, expected=before)
+    saved = _save_edit(folder, before, project)
     result = _state(folder, saved, candidate, saved.edit, transcript, fps())
     return replace(result, changed=saved.revision != before.revision)
 

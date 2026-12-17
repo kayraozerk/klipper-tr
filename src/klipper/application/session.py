@@ -1,6 +1,8 @@
 """Initialize projects, select clips, and record review sessions."""
 
 import csv
+import hashlib
+import json
 import shutil
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -191,64 +193,213 @@ def _matches(
     )
 
 
-def suggest(folder: Path) -> selection.SelectionResult | None:
-    """Persist current proposals, preserving manually created candidates."""
+SELECTION_CACHE_VERSION = 1
+
+
+def selection_cache(folder: Path) -> Path:
+    """Versioned cache of the last selection's argument metadata.
+
+    Titles, key sentences, confidence and the selector path live here, not
+    in project.json: a v1.0 reader rejects unknown project fields.
+    """
+    return folder / "cache" / "selection.json"
+
+
+def read_selection(folder: Path) -> dict | None:
+    """Return the cached selection metadata, or None when absent or outdated."""
+    try:
+        data = json.loads(selection_cache(folder).read_bytes())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or data.get("version") != SELECTION_CACHE_VERSION:
+        return None
+    return data
+
+
+def _write_selection(
+    folder: Path, transcript_digest: str, result: selection.SelectionResult
+) -> None:
+    def entry(candidate: Candidate, status: str) -> dict[str, object]:
+        detail = result.details.get(candidate.id)
+        extra = (
+            {
+                "title": detail.title,
+                "key_sentence": detail.key_sentence,
+                "key_sentence_id": detail.key_sentence_id,
+                "kind": detail.kind,
+                "path": detail.path,
+                "long_reason": detail.long_reason,
+            }
+            if detail
+            else {}
+        )
+        return {
+            "id": candidate.id,
+            "status": status,
+            "range": candidate.range.model_dump(),
+            "confidence": candidate.score,
+            **extra,
+            "reasons": candidate.reasons,
+        }
+
+    path = selection_cache(folder)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    store.atomic_write_json(
+        path,
+        {
+            "version": SELECTION_CACHE_VERSION,
+            "selector": result.path,
+            "selector_version": selection.SELECTOR_VERSION,
+            "transcript_digest": transcript_digest,
+            "settings": {
+                "maximum": result.maximum,
+                "sensitivity": result.sensitivity,
+                "threshold": result.threshold,
+            },
+            "candidates": [
+                *(entry(c, "selected") for c in result.candidates),
+                *(entry(c, "over_limit") for c in result.over_limit),
+                *(entry(c, "below_threshold") for c in result.below_threshold),
+            ],
+            "reasons": result.elimination_reasons,
+        },
+    )
+
+
+def suggest(
+    folder: Path,
+    *,
+    maximum: int | None = None,
+    sensitivity: selection.Sensitivity = "balanced",
+) -> selection.SelectionResult | None:
+    """Persist current proposals, preserving manual and edited candidates.
+
+    ``maximum=None`` keeps every argument above the threshold (automatic).
+    Active and parked edits keep their candidates available for review.
+    """
     before = store.open_project(folder)
     transcript = store.load_transcript(folder)
     if transcript is None:
         return None
-    result = selection.select_candidates(transcript, before.annotations)
-    candidates = [
-        *result.candidates,
-        *(c for c in before.candidates if c.origin == "manuel"),
-    ]
-    ids = {candidate.id for candidate in candidates}
-    project = before.model_copy(update={"candidates": candidates})
-    if project.edit and project.edit.candidate_id not in ids:
-        project.edit = None
-    if project.ui_state and project.ui_state.candidate_id not in ids:
+    result = selection.select_candidates(
+        transcript, before.annotations, maximum=maximum, sensitivity=sensitivity
+    )
+    candidates = {candidate.id: candidate for candidate in result.candidates}
+    for candidate in before.candidates:
+        if (
+            candidate.origin == "manuel"
+            or (before.edit and before.edit.candidate_id == candidate.id)
+            or _parked(folder, candidate.id).is_file()
+        ):
+            candidates.setdefault(candidate.id, candidate)
+    project = before.model_copy(update={"candidates": list(candidates.values())})
+    if project.ui_state and project.ui_state.candidate_id not in candidates:
         project.ui_state = None
     store.save_project(folder, project, expected=before)
+    _write_selection(folder, selection.transcript_digest(transcript), result)
     return result
 
 
-def _with_edit(
-    project: Project, candidate: Candidate, interval: Range, folder: Path
-) -> Project:
+def _parked(folder: Path, candidate_id: str) -> Path:
+    name = hashlib.sha256(candidate_id.encode()).hexdigest()[:32]
+    return folder / "cache" / "edits" / f"{name}.json"
+
+
+def _modified(edit: Edit, candidate: Candidate | None) -> bool:
+    """Whether the edit holds work beyond the candidate's automatic defaults."""
+    return bool(
+        edit.cues
+        or edit.hidden_cues
+        or edit.crop_rect is not None
+        or edit.layout != "fit"
+        or edit.protected_regions
+        or edit.style_id != "reels"
+        or candidate is None
+        or edit.range != candidate.range
+    )
+
+
+def _park(folder: Path, project: Project) -> None:
+    """Keep a corrected edit when another candidate takes the single edit slot."""
+    edit = project.edit
+    if edit is None:
+        return
+    candidate = next((c for c in project.candidates if c.id == edit.candidate_id), None)
+    path = _parked(folder, edit.candidate_id)
+    if _modified(edit, candidate):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        store.atomic_write_json(
+            path, edit.model_copy(update={"approved_revision": None})
+        )
+    else:
+        path.unlink(missing_ok=True)
+
+
+def _restore(folder: Path, project: Project, candidate: Candidate) -> Edit | None:
+    """Bring back a parked edit for this candidate if it still fits the project."""
+    try:
+        edit = Edit.model_validate_json(_parked(folder, candidate.id).read_bytes())
+        if edit.candidate_id != candidate.id:
+            return None
+        restored = Project.model_validate(
+            {**project.model_dump(), "edit": edit.model_dump()}
+        )
+        restored.validate_transcript(store.load_transcript(folder))
+    except (OSError, ValueError):
+        return None
+    return edit
+
+
+def candidate_edit(folder: Path, project: Project, candidate: Candidate) -> Edit:
+    """Read the current correction or defaults without changing the project."""
     edit = project.edit
     if edit is not None and edit.candidate_id == candidate.id:
-        if edit.range == interval:
-            return project.model_copy()
-        # Same clip, new range: keep corrections exactly as the edit view does.
-        from .editing import move_range
-
-        return project.model_copy(
-            update={"edit": move_range(folder, project, edit, interval)}
-        )
-    return project.model_copy(
-        update={
-            "edit": Edit(
-                candidate_id=candidate.id,
-                range=interval,
-                layout="fit",
-                protected_regions=[],
-                style_id="reels",
-                cues=[],
-            )
-        }
+        return edit.model_copy(deep=True)
+    restored = _restore(folder, project, candidate)
+    if restored is not None:
+        return restored
+    return Edit(
+        candidate_id=candidate.id,
+        range=candidate.range,
+        layout="fit",
+        protected_regions=[],
+        style_id="reels",
+        cues=[],
     )
 
 
-def select_edit(folder: Path, candidate: Candidate) -> Project:
-    """Set a candidate as the current fit edit for full proof rendering."""
+def _save_edit(folder: Path, before: Project, project: Project) -> Project:
+    """Keep the outgoing correction before switching the active edit."""
+    with store.file_lock(folder / ".edits.lock"):
+        if store.open_project(folder) != before:
+            raise ValueError(STALE)
+        if before.edit and before.edit.candidate_id != project.edit.candidate_id:
+            _park(folder, before)
+        return store.save_project(folder, project, expected=before)
+
+
+def select_edit(
+    folder: Path, candidate: Candidate, *, expected_edit: Edit | None = None
+) -> Project:
+    """Select the current correction for full proof rendering."""
     before = store.open_project(folder)
     if candidate not in before.candidates:
-        raise ValueError("The candidate changed. Run suggest again.")
-    project = _with_edit(before, candidate, candidate.range, folder)
-    project.ui_state = UIState(
-        candidate_id=candidate.id, position_ms=candidate.range.start_ms
+        raise ValueError(STALE)
+    edit = candidate_edit(folder, before, candidate)
+    selection.validate_clip_duration(edit.range)
+    if expected_edit is not None and edit != expected_edit.model_copy(
+        update={"approved_revision": edit.approved_revision}
+    ):
+        raise ValueError(STALE)
+    project = before.model_copy(
+        update={
+            "edit": edit,
+            "ui_state": UIState(
+                candidate_id=candidate.id, position_ms=edit.range.start_ms
+            ),
+        }
     )
-    return store.save_project(folder, project, expected=before)
+    return _save_edit(folder, before, project)
 
 
 def _candidate(project: Project, reference: str | None) -> Candidate:
@@ -319,7 +470,8 @@ def review(
         include_question = state.include_question if state else False
     if context_ms is None:
         context_ms = state.context_ms if state else 10_000
-    interval = candidate.range
+    edit = candidate_edit(folder, before, candidate)
+    interval = edit.range
     if include_question:
         transcript = store.load_transcript(folder)
         if transcript is None:
@@ -327,14 +479,13 @@ def review(
         interval = selection.range_with_question(
             candidate, transcript, before.annotations
         )
-    if (
-        not include_question
-        and before.edit
-        and before.edit.candidate_id == candidate.id
-        and (state is None or not state.include_question)
-    ):
-        interval = before.edit.range
+    elif state is not None and state.include_question:
+        interval = candidate.range
+    selection.validate_clip_duration(interval)
+    if interval != edit.range:
+        from .editing import move_range
 
+        edit = move_range(folder, before, edit, interval)
     source = before.source
     context = Range(
         start_ms=max(0, interval.start_ms - context_ms),
@@ -347,7 +498,7 @@ def review(
     elif not context.start_ms <= position_ms < context.end_ms:
         raise ValueError("Resume position must be inside the context preview.")
 
-    project = _with_edit(before, candidate, interval, folder)
+    project = before.model_copy(update={"edit": edit})
     project.ui_state = UIState(
         candidate_id=candidate.id,
         position_ms=position_ms,
@@ -358,7 +509,7 @@ def review(
         project.edit = project.edit.model_copy(update={"style_id": style})
     video = folder / source.path
     if select_only:
-        saved = store.save_project(folder, project, expected=before)
+        saved = _save_edit(folder, before, project)
         return Review(video, candidate, interval, context, position_ms, saved.revision)
     info = probe(video)
     if source.audio_index is None:
@@ -377,7 +528,7 @@ def review(
         preset="ultrafast",
     )
     try:
-        saved = store.save_project(folder, project, expected=before)
+        saved = _save_edit(folder, before, project)
     except (OSError, ValueError, RuntimeError):
         path.unlink(missing_ok=True)
         raise

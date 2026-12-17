@@ -8,6 +8,7 @@ import re
 import resource
 import sys
 from collections import Counter
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
@@ -18,6 +19,7 @@ from klipper.application.layout import project_folder
 from klipper.asr.adapters import DEFAULT_MODEL, MLXWhisper
 from klipper.domain import (
     Candidate,
+    Edit,
     NormalizedRect,
     Permission,
     Project,
@@ -25,12 +27,24 @@ from klipper.domain import (
     Transcript,
 )
 from klipper.media import MediaError, MediaInfo, probe
+from klipper.selection import (
+    MAX_CANDIDATES,
+    SENSITIVITIES,
+    SENSITIVITY_LABELS,
+    SelectionResult,
+    validate_clip_duration,
+)
 
 COMMANDS = {"init", "suggest", "review", "edit", "measure", "auto", "bench"}
 _OLD_TRANSCRIPT = (
     "Bu proje eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh kullanın."
 )
 _ERRORS = (OSError, ValueError, RuntimeError, MediaError, ImportError)
+# Render estimate: seconds of work per second of clip (two-pass loudness and
+# encode on an M2 Air) plus a fixed cost per clip. Above the budget, ask first.
+RENDER_FACTOR = 0.5
+RENDER_OVERHEAD_S = 5.0
+RENDER_BUDGET_S = 600
 
 
 def _minutes(value: str) -> float:
@@ -45,6 +59,20 @@ def _count(value: str) -> int:
     if number < 0:
         raise argparse.ArgumentTypeError("expected a non-negative integer")
     return number
+
+
+def _limit(value: str) -> int:
+    """Parse an explicit --max; omitting it selects automatic mode."""
+    digits = value.strip().lstrip("0")
+    if (
+        not re.fullmatch(rf"[0-9]{{1,{len(str(MAX_CANDIDATES))}}}", digits)
+        or int(digits) > MAX_CANDIDATES
+    ):
+        raise argparse.ArgumentTypeError(
+            f"'{value}' geçersiz: 1–{MAX_CANDIDATES} arasında bir tam sayı girin. "
+            "Sınırsız (Otomatik) için --max vermeyin."
+        )
+    return int(digits)
 
 
 def _ordinal(value: str) -> int:
@@ -348,14 +376,12 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
             help="Create a numbered output folder for a new project",
         )
     auto.add_argument(
-        "--max",
-        type=int,
-        choices=(1, 2, 3),
-        default=3,
-        dest="maximum",
-        help="Maximum number of clips to export (default: 3)",
+        "--yes",
+        action="store_true",
+        help="Confirm in advance when the estimated render time exceeds "
+        f"{RENDER_BUDGET_S // 60} minutes",
     )
-    _permissions(auto, use=True)
+    _permissions(auto, use=False)
     bench = subcommands.add_parser(
         "bench", help="Measure offline transcription and selection"
     )
@@ -366,6 +392,23 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
             type=_count,
             metavar="N",
             help="Zero-based audio track number (default priority: Turkish, original, default, first)",
+        )
+    for parser in (auto, suggest, bench):
+        parser.add_argument(
+            "--max",
+            type=_limit,
+            default=None,
+            dest="maximum",
+            metavar="N",
+            help="Upper limit on clips; fewer when fewer arguments are found "
+            "(default: automatic, every argument above the threshold)",
+        )
+        parser.add_argument(
+            "--sensitivity",
+            choices=SENSITIVITIES,
+            default=None,
+            help="How readily a passage counts as an argument: selective, "
+            "balanced or generous (default: balanced)",
         )
     for parser in (auto, suggest, edit, review):
         parser.add_argument(
@@ -423,19 +466,76 @@ def _row(index: int, candidate: Candidate) -> tuple[str, ...]:
     )
 
 
-def _auto_row(index: int, candidate: Candidate) -> tuple[str, ...]:
+def _auto_row(index: int, candidate: Candidate, edit: Edit | None) -> tuple[str, ...]:
     return (
         str(index),
-        _span(candidate.range),
+        _span(edit.range if edit is not None else candidate.range),
         f"{candidate.score:g}",
         _warning_summary(candidate),
     )
 
 
 def _empty(reasons: list[str]) -> None:
-    print("Uygun aday bulunamadı.")
+    print("Uygun aday bulunamadı. 0 klip üretildi.")
     for reason in reasons:
         print(f"- {reason}")
+
+
+def _settings(result: SelectionResult) -> str:
+    limit = "Otomatik" if result.maximum is None else f"en fazla {result.maximum}"
+    return (
+        f"Klip sayısı: {limit} · Hassasiyet: {SENSITIVITY_LABELS[result.sensitivity]}"
+    )
+
+
+def _left_out(result: SelectionResult) -> list[str]:
+    notes = []
+    if result.over_limit:
+        notes.append(
+            f"Üst sınır nedeniyle {len(result.over_limit)} aday otomatik seçimin dışında kaldı."
+        )
+    if result.below_threshold:
+        notes.append(
+            f"Eşik altında {len(result.below_threshold)} aday incelemeye açık "
+            "(--sensitivity generous ile görünür)."
+        )
+    return notes
+
+
+def _estimate(intervals: list[Range]) -> float:
+    """Estimated render seconds for clips that still need rendering."""
+    return sum(
+        (interval.end_ms - interval.start_ms) / 1000 * RENDER_FACTOR + RENDER_OVERHEAD_S
+        for interval in intervals
+    )
+
+
+def _confirm(args: argparse.Namespace, pending: list[Range]) -> bool | None:
+    """Ask before a long render. None means confirmation is required but absent."""
+    seconds = _estimate(pending)
+    if seconds <= RENDER_BUDGET_S or args.yes:
+        return True
+    message = (
+        f"{len(pending)} klip için tahmini render süresi yaklaşık "
+        f"{math.ceil(seconds / 60)} dk; {RENDER_BUDGET_S // 60} dk sınırını aşıyor."
+    )
+    if not args.json_progress and sys.stdin.isatty():
+        answer = input(f"{message} Devam edilsin mi? [e/H] ").strip().casefold()
+        return answer in {"e", "evet", "y", "yes"}
+    _report(
+        args.json_progress,
+        f"{message} Onaylamak için --yes ekleyin ya da --max N ile sınır koyun. "
+        "Adaylar projeye kaydedildi.",
+        code="render_budget",
+        estimate_s=round(seconds),
+        clips=len(pending),
+    )
+    return None
+
+
+def _title(result: SelectionResult, candidate: Candidate) -> str:
+    detail = result.details.get(candidate.id)
+    return detail.title if detail else candidate.first_sentence
 
 
 def _permission(args: argparse.Namespace) -> Permission:
@@ -523,19 +623,45 @@ def _auto(args: argparse.Namespace) -> int:
             "Ses izinin Türkçe olduğunu kontrol edin ve doğru izi --audio-track N ile seçin."
         )
     _report(progress, "Adaylar değerlendiriliyor…")
-    result = session.suggest(folder)
+    result = session.suggest(
+        folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
+    )
     if result is None:
         raise ValueError("Döküm oluşturulamadı.")
+    _report(progress, _settings(result))
     if not result.candidates:
         if progress:
-            _report(True, "Uygun aday bulunamadı.", reasons=result.elimination_reasons)
+            _report(
+                True,
+                "Uygun aday bulunamadı. 0 klip üretildi.",
+                reasons=result.elimination_reasons,
+                planned=0,
+                reused=0,
+                written=0,
+                failed=0,
+            )
         else:
             _empty(result.elimination_reasons)
         return 0
+    candidates = result.candidates
+    for note in _left_out(result):
+        _report(progress, note)
+    plan = _plan_exports(folder, candidates)
+    pending = [
+        job.edit.range
+        for job in plan
+        if job.edit is not None and job.done is None and job.error is None
+    ]
+    confirmed = _confirm(args, pending)
+    if confirmed is None:
+        return 1
+    if not confirmed:
+        print("Render yapılmadı. Adaylar projeye kaydedildi.")
+        return 0
     rows = []
-    failed = False
-    candidates = result.candidates[: args.maximum]
-    for index, candidate in enumerate(candidates, 1):
+    reused = written = failed = 0
+    for index, job in enumerate(plan, 1):
+        candidate = job.candidate
         _report(
             progress,
             f"Aday {index}/{len(candidates)} için tam prova hazırlanıyor…",
@@ -543,58 +669,164 @@ def _auto(args: argparse.Namespace) -> int:
             total=len(candidates),
         )
         try:
-            project = session.select_edit(folder, candidate)
-            done = _exported(folder, project, index)
+            if job.error is not None:
+                raise job.error
+            project = session.select_edit(folder, candidate, expected_edit=job.edit)
+            done = job.done
+            if done is not None and not _reusable(folder, project, done):
+                # The output changed after planning. Rendering it now would
+                # bypass the render-budget confirmation, so stop this clip.
+                raise ValueError(OUTPUT_CHANGED)
             if done is not None:
+                reused += 1
                 _report(
                     progress,
                     f"Aday {index}: zaten dışa aktarılmış, atlanıyor.",
                     path=str(done),
                 )
-                rows.append((*_auto_row(index, candidate), done.name))
+                rows.append((*_auto_row(index, candidate, job.edit), done.name))
                 continue
-            proof = application.proof(folder)
-            if proof.revision != project.revision:
-                raise ValueError("Project changed before proof rendering.")
-            application.approve(folder, proof.revision, mode="auto")
-            exported = application.export(folder)
+            target = dict(candidate=candidate.id, expected_revision=project.revision)
+            proof = application.proof(folder, **target)
+            application.approve(
+                folder, proof.revision, mode="auto", candidate=candidate.id
+            )
+            exported = application.export(folder, **target)
         except _ERRORS as exc:
-            failed = True
+            failed += 1
             print(f"Aday {index}: {_explain(exc)}", file=sys.stderr)
-            rows.append((*_auto_row(index, candidate), "Dışa aktarılamadı"))
+            rows.append((*_auto_row(index, candidate, job.edit), "Dışa aktarılamadı"))
         else:
+            written += 1
             if progress:
                 _report(True, f"Aday {index}: {exported.path}", path=str(exported.path))
-            rows.append((*_auto_row(index, candidate), Path(exported.path).name))
+            rows.append(
+                (*_auto_row(index, candidate, job.edit), Path(exported.path).name)
+            )
+    counts = dict(
+        planned=len(candidates), reused=reused, written=written, failed=failed
+    )
     if progress:
         _report(
             True,
             f"Çıktı klasörü: {output}",
             completed=len(candidates),
             total=len(candidates),
+            **counts,
         )
-        return int(failed)
-    _table(("Aday", "Zaman", "Puan", "Uyarılar", "Çıktı"), rows)
+        return int(bool(failed))
+    _table(("Aday", "Zaman", "Güven", "Uyarılar", "Çıktı"), rows)
+    print(
+        f"{len(candidates)} klip: {written} yeni, {reused} önceden vardı, "
+        f"{failed} başarısız."
+    )
     print(f"Çıktı klasörü: {output}")
     print("Klipler otomatik onaylandı; paylaşmadan önce izleyin.")
-    return int(failed)
+    return int(bool(failed))
 
 
-def _exported(folder: Path, project: Project, index: int) -> Path | None:
-    """Find a still-present export that matches the current edit's render recipe."""
-    key = application.recipe.prepare(folder, project).render_key
+SOURCE_CHANGED = (
+    "Kaynak video ilk kontrolden sonra değişti (SHA-256 eşleşmiyor). "
+    "Eski çıktılar kullanılmadı. Değişikliği geri alın veya --fresh ile yeni "
+    "proje başlatın."
+)
+
+
+OUTPUT_CHANGED = (
+    "Önceki çıktı planlamadan sonra değişti. Render onaysız başlatılmadı; "
+    "komutu yeniden çalıştırın."
+)
+
+
+def _reusable(folder: Path, project: Project, path: Path) -> bool:
+    """Check an earlier output against the source and edit as they are now.
+
+    The plan was made earlier; the source may have changed since. A changed
+    source cannot be rendered under this project and raises a Turkish error.
+    """
+    if application.recipe.digest(folder / project.source.path) != (
+        project.source_sha256
+    ):
+        raise ValueError(SOURCE_CHANGED)
+    if not _output_exists(path):
+        raise ValueError(session.STALE)
+    try:
+        receipt = json.loads(path.with_suffix(".json").read_bytes())
+    except (OSError, ValueError):
+        return False
+    key = application.recipe.prepare(folder, project, verify_source=False).render_key
+    # Check the source again: it may have changed while the key was computed.
+    if application.recipe.digest(folder / project.source.path) != (
+        project.source_sha256
+    ):
+        raise ValueError(SOURCE_CHANGED)
+    return (
+        isinstance(receipt, dict)
+        and receipt.get("source_sha256") == project.source_sha256
+        and receipt.get("render_key") == key
+        and receipt.get("candidate_id") == project.edit.candidate_id
+    )
+
+
+def _output_exists(path: Path) -> bool:
+    return all(path.with_suffix(ext).is_file() for ext in (".mp4", ".srt", ".json"))
+
+
+def _receipts(folder: Path, project: Project) -> list[tuple[Path, dict]]:
+    """Exports still present next to the project, with their JSON receipts."""
+    found = []
     for record in reversed(project.exports):
         path = Path(record.path)
-        if (
-            record.render_key == key
-            and path.parent == folder.parent
-            and (path.stem == f"c{index}" or path.stem.startswith(f"c{index}_"))
-            and all(
-                path.with_suffix(ext).is_file() for ext in (".mp4", ".srt", ".json")
-            )
-        ):
-            return path
-    return None
+        if path.parent != folder.parent or not _output_exists(path):
+            continue
+        try:
+            receipt = json.loads(path.with_suffix(".json").read_bytes())
+        except (OSError, ValueError):
+            continue
+        if isinstance(receipt, dict) and receipt.get("render_key") == record.render_key:
+            found.append((path, receipt))
+    return found
+
+
+@dataclass(frozen=True)
+class _ExportJob:
+    candidate: Candidate
+    edit: Edit | None = None
+    done: Path | None = None
+    error: Exception | None = None
+
+
+def _plan_exports(folder: Path, candidates: list[Candidate]) -> list[_ExportJob]:
+    """Budget and reuse outputs against the same effective edit."""
+    project = store.open_project(folder)
+    receipts = _receipts(folder, project)
+    plan = []
+    for candidate in candidates:
+        try:
+            edit = session.candidate_edit(folder, project, candidate)
+            validate_clip_duration(edit.range)
+            previous = [
+                (path, receipt)
+                for path, receipt in receipts
+                if receipt.get("candidate_id") == candidate.id
+            ]
+            done = None
+            if previous:
+                edited = project.model_copy(update={"edit": edit})
+                key = application.recipe.prepare(folder, edited).render_key
+                done = next(
+                    (
+                        path
+                        for path, receipt in previous
+                        if receipt["render_key"] == key
+                    ),
+                    None,
+                )
+        except _ERRORS as exc:
+            plan.append(_ExportJob(candidate, error=exc))
+        else:
+            plan.append(_ExportJob(candidate, edit, done))
+    return plan
 
 
 def _bench(args: argparse.Namespace) -> int:
@@ -611,7 +843,9 @@ def _bench(args: argparse.Namespace) -> int:
         _transcribe(
             folder, args.model, allow_language_mismatch=args.allow_language_mismatch
         )
-        result = session.suggest(folder)
+        result = session.suggest(
+            folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
+        )
         elapsed = perf_counter() - start
         divisor = 1024**2 if sys.platform == "darwin" else 1024
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
@@ -746,6 +980,8 @@ def _explain(exc: Exception) -> str:
         return "Diskte yeterli boş alan yok. Yer açıp aynı komutu tekrar çalıştırın."
     if type(exc) is OSError:
         return f"Dosya işlemi başarısız oldu: {exc.strerror or 'bilinmeyen hata'}"
+    if str(exc) == "Source SHA-256 mismatch.":
+        return SOURCE_CHANGED
     return str(exc)
 
 
@@ -786,29 +1022,45 @@ def _run(args: argparse.Namespace) -> int:
         return _bench(args)
     folder = project_folder(args.project)
     if args.command == "suggest":
-        result = session.suggest(folder)
+        result = session.suggest(
+            folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
+        )
         if result is None:
             print(
                 "Döküm bulunamadı. Önce klipper transcribe komutunu çalıştırın.",
                 file=sys.stderr,
             )
             return 1
-        elif args.json_progress:
+        available = store.open_project(folder).candidates
+        if args.json_progress:
             _report(
                 True,
                 f"{len(result.candidates)} aday",
                 reasons=result.elimination_reasons,
+                maximum=result.maximum,
+                sensitivity=result.sensitivity,
+                over_limit=len(result.over_limit),
+                below_threshold=len(result.below_threshold),
+                retained=len(available) - len(result.candidates),
             )
-        elif not result.candidates:
-            _empty(result.elimination_reasons)
         else:
-            _table(
-                ("Aday", "Zaman", "Puan", "Uyarılar", "Kimlik", "İlk cümle"),
-                [
-                    (*_row(index, candidate), candidate.id, candidate.first_sentence)
-                    for index, candidate in enumerate(result.candidates, 1)
-                ],
-            )
+            print(_settings(result))
+            if not result.candidates:
+                _empty(result.elimination_reasons)
+            if available:
+                _table(
+                    ("Aday", "Zaman", "Güven", "Uyarılar", "Kimlik", "Başlık"),
+                    [
+                        (
+                            *_row(index, candidate),
+                            candidate.id,
+                            _title(result, candidate),
+                        )
+                        for index, candidate in enumerate(available, 1)
+                    ],
+                )
+            for note in _left_out(result):
+                print(note)
     elif args.command == "edit":
         return _edit(folder, args)
     elif args.command == "review":

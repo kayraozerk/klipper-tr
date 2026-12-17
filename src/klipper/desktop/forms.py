@@ -5,7 +5,7 @@ import shlex
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QIntValidator
+from PySide6.QtGui import QDoubleValidator, QIntValidator, QValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from klipper.cli import build_parser
-from klipper.cli.session import project
+from klipper.cli.session import _limit, project
 
 from . import strings as tr
 
@@ -49,6 +49,17 @@ def choose_path(parent: QWidget, dest: str) -> str:
     if dest == "output":
         return QFileDialog.getSaveFileName(parent, tr.SAVE)[0]
     return QFileDialog.getOpenFileName(parent, tr.FILE)[0]
+
+
+class _LimitValidator(QValidator):
+    def validate(self, text: str, position: int) -> tuple[QValidator.State, str, int]:
+        if not text:
+            return QValidator.State.Intermediate, text, position
+        try:
+            _limit(text)
+        except argparse.ArgumentTypeError:
+            return QValidator.State.Invalid, text, position
+        return QValidator.State.Acceptable, text, position
 
 
 class Form(QWidget):
@@ -89,7 +100,9 @@ class Form(QWidget):
                     field.setCurrentIndex(max(0, field.findData(str(action.default))))
             else:
                 field = QLineEdit()
-                if (
+                if action.type is _limit:
+                    field.setValidator(_LimitValidator(field))
+                elif (
                     action.type is int
                     or getattr(action.type, "__name__", "") == "_count"
                 ):

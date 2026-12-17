@@ -8,7 +8,7 @@ RESULTS = "Çıktılar"
 OPEN = "Dosya Aç"
 OPEN_PROJECT = "Proje klasörünü aç"
 DROP = "Kaydı buraya sürükleyin"
-INTRO = "Uzun bir kayıttan en fazla üç altyazılı dikey klip oluşturun."
+INTRO = "Uzun bir kayıttaki ana fikirleri bulup her biri için altyazılı dikey klip oluşturun. Kaç klip çıkacağına uygulama karar verir."
 RECENT = "Son projeler"
 RECENT_NONE = "Henüz proje yok. Bir kayıt veya proje klasörü açın."
 RECENT_ROW = "{}    ·    {} aday   /   {} çıktı"
@@ -83,7 +83,9 @@ FIELDS = {
     "total_min": "Bekleme dahil toplam (dk)",
     "method": "Yöntem",
     "fresh": "Önceki projeyi sürdürmeden yeni proje aç",
-    "maximum": "En fazla klip sayısı",
+    "maximum": "En fazla klip sayısı (boş: Otomatik)",
+    "sensitivity": "Hassasiyet",
+    "yes": "Uzun render süresini önceden onayla",
     "model": "Yerel model",
     "allow_language_mismatch": "Dil uyuşmazlığına rağmen devam et",
     "select_only": "Bağlam videosu üretmeden seçimi kaydet",
@@ -117,6 +119,9 @@ CHOICES = {
     "free": "Serbest",
     "fit": "Sığdır (fit)",
     "crop": "Sabit 9:16 kırpma",
+    "selective": "Seçici",
+    "balanced": "Dengeli",
+    "generous": "Cömert",
 }
 PREVIEW = "Önizleme   /   9:16"
 INSPECT = "İnceleme"
@@ -156,7 +161,9 @@ CLOSE = "Kapat"
 SHOW = "Klasörde göster"
 WATCH = "Paylaşmadan önce her klibi izleyin ve altyazıları kontrol edin."
 OPEN_ERROR = "Proje açılamadı"
-QUESTION_LIMIT = "Soru eklenince süre 30–60 sn sınırını aşıyor. Bu seçim elendi."
+QUESTION_LIMIT = (
+    "Soru eklenince süre 15–180 sn sınırının dışına çıkıyor. Bu seçim elendi."
+)
 NO_QUESTION = "Bu adayla ilişkili soru bulunamadı."
 MISSING_GUI = "Masaüstü için uv sync --group gui çalıştırın."
 TRANSCRIBED = "Döküm bölümü {}/{}"
@@ -171,7 +178,7 @@ START_AT = "Başlangıç   {}"
 END_AT = "Bitiş   {}"
 LESS_WORD = "− kelime"
 MORE_WORD = "+ kelime"
-DURATION = "Süre  {:.1f} sn   {}   (hedef 30–60 sn)"
+DURATION = "Süre  {:.1f} sn   {}   (15–180 sn, tercihen 90 sn'ye kadar)"
 CLICK_SETS = "Dökümde tıklama:"
 CLICK_START = "Başlangıcı ayarlar"
 CLICK_END = "Bitişi ayarlar"
