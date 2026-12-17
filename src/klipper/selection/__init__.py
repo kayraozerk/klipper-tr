@@ -12,7 +12,7 @@ import math
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Literal, Protocol
 from unicodedata import normalize
 from uuid import uuid5
 
@@ -52,12 +52,16 @@ SENSITIVITY_LABELS = {
     "generous": "Cömert",
 }
 RULES = "rules"
+DEEP = "deep"
+PATH_LABELS = {RULES: "Hızlı seçim", DEEP: "Derin analiz"}
 # Thresholds are calibrated per selector path: each path reaches 1.0 with the
 # signals it actually has, so a missing model signal never caps the score.
 THRESHOLDS: dict[str, dict[str, float]] = {
     RULES: {"selective": 0.7, "balanced": 0.55, "generous": 0.4},
+    DEEP: {"selective": 0.75, "balanced": 0.6, "generous": 0.45},
 }
 SELECTOR_VERSION = "rules-3"
+_RESTATEMENT = 0.8
 _SEGMENT_DEPTH = 0.3
 _SEGMENT_SENTENCES = 3
 _CLAIM_GAP_MS = 40_000
@@ -84,6 +88,8 @@ class Detail:
     kind: Kind
     path: str
     long_reason: str | None = None
+    summary: str | None = None
+    suggested_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,10 @@ class SelectionResult:
     sensitivity: Sensitivity = "balanced"
     threshold: float = THRESHOLDS[RULES]["balanced"]
     maximum: int | None = None
+    main_idea: str | None = None
+    fallback_reason: str | None = None
+    engines: tuple[str, ...] = ()
+    fallback_code: str | None = None
 
 
 @dataclass(frozen=True)
@@ -141,6 +151,8 @@ class _Window:
     reasons: list[str]
     flags: list[tuple[str, str]]
     long_reason: str | None = None
+    summary: str | None = None
+    suggested_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -404,6 +416,19 @@ def _key(ctx: _Context, seg_first: int, seg_stop: int) -> int | None:
     return None if best is None else best[1]
 
 
+@dataclass(frozen=True)
+class Signals:
+    """Rule signals of one window, shared by every selector path (0–1 each)."""
+
+    argument: float
+    closure: float
+    opening: float
+    centrality: float
+    topic: bool
+    kind: Kind
+    reasons: list[str]
+
+
 def _confidence(
     ctx: _Context, first: int, stop: int, seg_first: int, seg_stop: int
 ) -> tuple[float, Kind, list[str]]:
@@ -412,6 +437,20 @@ def _confidence(
     The argument signal gates the score: clean boundaries alone never make
     a window an argument.
     """
+    parts = _signals(ctx, first, stop, seg_first, seg_stop)
+    reasons = list(parts.reasons)
+    quality = 0.4 * parts.closure + 0.3 * parts.opening + 0.2 * parts.centrality + 0.1
+    confidence = parts.argument * (0.6 + 0.4 * quality)
+    if parts.topic:
+        confidence = min(1.0, confidence + 0.15)
+        reasons.append("Konu eşleşmesi")
+    return round(confidence, 2), parts.kind, reasons
+
+
+def _signals(
+    ctx: _Context, first: int, stop: int, seg_first: int, seg_stop: int
+) -> Signals:
+    """Measure argument strength, boundary quality and centrality."""
     lines = ctx.lines[first:stop]
     reasons = []
     claims = sum(line.claim for line in lines)
@@ -489,12 +528,15 @@ def _confidence(
     centrality = max(ctx.repetition[first:stop])
     if centrality >= 0.6:
         reasons.append("Konuşmacı bu fikri başka yerde de tekrarlıyor")
-    quality = 0.4 * closure + 0.3 * opening + 0.2 * centrality + 0.1
-    confidence = argument * (0.6 + 0.4 * quality)
-    if any(line.topic for line in lines):
-        confidence = min(1.0, confidence + 0.15)
-        reasons.append("Konu eşleşmesi")
-    return round(confidence, 2), kind, reasons
+    return Signals(
+        argument,
+        closure,
+        opening,
+        centrality,
+        any(line.topic for line in lines),
+        kind,
+        reasons,
+    )
 
 
 def _flags(ctx: _Context, first: int, stop: int) -> list[tuple[str, str]]:
@@ -864,6 +906,27 @@ def validate_maximum(value: int | None) -> int | None:
     return value
 
 
+def _threshold(path: str, sensitivity: str) -> float:
+    if sensitivity not in THRESHOLDS[path]:
+        raise KlipperError("sensitivity_unknown", value=sensitivity)
+    return THRESHOLDS[path][sensitivity]
+
+
+def _vector(vectors: object, first: int, stop: int) -> object:
+    mean = vectors[first:stop].mean(axis=0)  # type: ignore[index]
+    norm = float((mean * mean).sum()) ** 0.5
+    return mean / max(norm, 1e-9)
+
+
+def _restates(window: _Window, other: _Window, vectors: object | None) -> bool:
+    """Embedding check: the two windows say nearly the same thing."""
+    if vectors is None:
+        return False
+    left = _vector(vectors, window.first, window.stop)
+    right = _vector(vectors, other.first, other.stop)
+    return float((left * right).sum()) > _RESTATEMENT  # type: ignore[operator]
+
+
 def select_candidates(
     transcript: Transcript,
     annotations: Iterable[Annotation] = (),
@@ -871,17 +934,46 @@ def select_candidates(
     *,
     maximum: int | None = None,
     sensitivity: Sensitivity = "balanced",
+    vectors: object | None = None,
 ) -> SelectionResult:
     """Choose one clip per argument above the threshold, at most ``maximum``.
 
     ``maximum=None`` is automatic: every distinct argument above the
     threshold. Fewer clips, including none, are a valid result; the
-    selector never pads the list with weak windows.
+    selector never pads the list with weak windows. ``vectors`` (one
+    normalized sentence embedding per row) also removes restatements.
     """
     maximum = validate_maximum(maximum)
-    if sensitivity not in THRESHOLDS[RULES]:
-        raise KlipperError("sensitivity_unknown", value=sensitivity)
-    threshold = THRESHOLDS[RULES][sensitivity]
+    _threshold(RULES, sensitivity)
+    lines = _lines(transcript, annotations, topics)
+    if not transcript.sentences:
+        return finish(transcript, lines, None, [], RULES, sensitivity, maximum)
+    ctx = _context(transcript, lines)
+    windows = _argument_windows(ctx, _topic_segments(ctx))
+    return finish(
+        transcript, lines, ctx, windows, RULES, sensitivity, maximum, vectors=vectors
+    )
+
+
+def finish(
+    transcript: Transcript,
+    lines: list[_Line],
+    ctx: _Context | None,
+    windows: list[_Window],
+    path: str,
+    sensitivity: Sensitivity,
+    maximum: int | None,
+    *,
+    vectors: object | None = None,
+    main_idea: str | None = None,
+    empty_reason: str | None = None,
+    disjoint: bool = False,
+) -> SelectionResult:
+    """Remove duplicates, apply the threshold and the maximum, build candidates.
+
+    ``disjoint`` also treats windows that share a sentence as duplicates.
+    """
+    threshold = _threshold(path, sensitivity)
 
     def result(
         chosen: list[Candidate],
@@ -896,18 +988,16 @@ def select_candidates(
             details or {},
             list(below),
             list(over),
-            RULES,
+            path,
             sensitivity,
             threshold,
             maximum,
+            main_idea,
         )
 
     sentences = transcript.sentences
-    if not sentences:
+    if not sentences or ctx is None:
         return result([], ["Konuşma metninde cümle yok."])
-    lines = _lines(transcript, annotations, topics)
-    ctx = _context(transcript, lines)
-    windows = _argument_windows(ctx, _topic_segments(ctx))
 
     problems = []
     unreliable = sum(sentence.unreliable for sentence in sentences)
@@ -921,13 +1011,19 @@ def select_candidates(
     if not windows:
         reasons = list(problems)
         reasons.append(
-            "Tam cümlelerden oluşan 15–180 saniyelik uygun pencere bulunamadı."
+            empty_reason
+            or "Tam cümlelerden oluşan 15–180 saniyelik uygun pencere bulunamadı."
         )
         return result([], reasons)
 
     kept: list[_Window] = []
     for window in sorted(windows, key=lambda w: (-w.confidence, w.start_ms)):
-        if not any(_duplicate(window, other, ctx) for other in kept):
+        if not any(
+            _duplicate(window, other, ctx)
+            or _restates(window, other, vectors)
+            or (disjoint and window.first < other.stop and other.first < window.stop)
+            for other in kept
+        ):
             kept.append(window)
     digest = transcript_digest(transcript)
     details: dict[str, Detail] = {}
@@ -958,8 +1054,10 @@ def select_candidates(
             key_sentence_id=sentences[window.key].id,
             confidence=window.confidence,
             kind=window.kind,
-            path=RULES,
+            path=path,
             long_reason=window.long_reason,
+            summary=window.summary,
+            suggested_title=window.suggested_title,
         )
         (passed if window.confidence >= threshold else below).append(candidate)
     chosen = passed if maximum is None else _spread(passed, maximum)
@@ -975,6 +1073,56 @@ def select_candidates(
     if below:
         reasons.append(f"Eşik altında {len(below)} aday incelemeye açık.")
     return result([], [*reasons, *problems], details, below, over)
+
+
+class Selector(Protocol):
+    """A selector path. Both paths share candidates, limits and thresholds.
+
+    Every path applies the same contract: one argument, one clip; 15–180 s
+    windows on whole sentences; ``maximum`` as a hard upper limit; the
+    sensitivity threshold of its own path.
+    """
+
+    name: str
+    version: str
+
+    def select(
+        self,
+        transcript: Transcript,
+        annotations: Iterable[Annotation] = (),
+        topics: Iterable[str] = (),
+        *,
+        maximum: int | None = None,
+        sensitivity: Sensitivity = "balanced",
+    ) -> SelectionResult: ...
+
+
+class RuleSelector:
+    """The rule engine (package 14) as a selector; optional embedding dedup."""
+
+    name = RULES
+    version = SELECTOR_VERSION
+
+    def __init__(self, vectors: object | None = None) -> None:
+        self.vectors = vectors
+
+    def select(
+        self,
+        transcript: Transcript,
+        annotations: Iterable[Annotation] = (),
+        topics: Iterable[str] = (),
+        *,
+        maximum: int | None = None,
+        sensitivity: Sensitivity = "balanced",
+    ) -> SelectionResult:
+        return select_candidates(
+            transcript,
+            annotations,
+            topics,
+            maximum=maximum,
+            sensitivity=sensitivity,
+            vectors=self.vectors,
+        )
 
 
 def _title(text: str, limit: int = 42) -> str:

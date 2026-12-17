@@ -316,7 +316,7 @@ class Home(QWidget):
         return args
 
     def selection_arguments(self) -> list[str]:
-        """--max and --sensitivity, omitted when they equal the CLI defaults."""
+        """--max, --sensitivity and --fast, omitted when they equal the CLI defaults."""
         if "sensitivity" not in self.options:
             return []
         args = []
@@ -325,6 +325,8 @@ class Home(QWidget):
             args.extend(["--max", str(_limit(str(self.limit.value())))])
         if (choice := self.sensitivity.currentData()) != prefs.DEFAULT_SENSITIVITY:
             args.extend(["--sensitivity", choice])
+        if "deep_analysis" in self.options and not self.deep.isChecked():
+            args.append("--fast")  # deep analysis is the CLI default
         return args
 
     def submit(self, automatic: bool) -> None:

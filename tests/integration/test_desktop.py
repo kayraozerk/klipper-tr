@@ -925,12 +925,14 @@ def test_settings_set_new_run_defaults(
     from klipper.desktop import preferences as prefs
     from klipper.desktop.settings import Settings
 
-    dialog = Settings(window.settings, window)
+    assert "deep_analysis" in window.home.options
+    dialog = Settings(window.settings, window, deep=True)
     qtbot.addWidget(dialog)
     assert dialog.limit.text() == tr.LIMIT_AUTO  # Kayra: automatic by default
     assert not dialog.permission.isChecked()
     assert prefs.deep_analysis(window.settings)  # Kayra: deep analysis on
-    assert not dialog.deep.isVisible()  # wired in package 17
+    assert not dialog.deep.isHidden() and dialog.deep.isChecked()
+    dialog.deep.setChecked(False)
     dialog.limit.setValue(3)
     dialog.sensitivity.setCurrentIndex(dialog.sensitivity.findData("selective"))
     dialog.permission.setChecked(True)
@@ -941,6 +943,11 @@ def test_settings_set_new_run_defaults(
     window.choose(recording)
     home = window.home
     assert home.limit.value() == 3 and home.use.isChecked()
+    # Deep analysis off in Ayarlar: this run asks for fast selection.
+    assert not home.deep.isHidden() and not home.deep.isChecked()
+    assert home.arguments(True)[-1] == "--fast"
+    home.deep.setChecked(True)
+    assert "--fast" not in home.arguments(True)  # --deep is the CLI default
     assert home.note.text() == tr.LIMIT_NOTE.format(count=3)
     # KLIPPER_OUTPUT_DIR (set by the fixture) outranks the saved folder.
     assert "--out" not in home.arguments(True)
@@ -1013,3 +1020,42 @@ def test_reasons_read_as_plain_turkish(tmp_path: Path) -> None:
     )
     assert ideas(tmp_path) == {"c": "Faiz"}
     assert ideas(tmp_path / "none") == {}
+
+
+def test_deep_fallback_is_shown_after_the_run(
+    window: Window, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fallback reason stays in the status line, not only in the log."""
+    from klipper.desktop import preferences as prefs
+
+    launched: list[list[str]] = []
+
+    def start(args: list[str]) -> None:
+        window.job.args = args.copy()
+        launched.append(args)
+
+    monkeypatch.setattr(window.job, "start", start)
+    window.launch(["suggest", "p"])
+    window.event_data(
+        {
+            "message": "Derin analiz kullanılamadı: x; hızlı seçim kullanıldı.",
+            "code": "deep_fallback",
+            "fallback_reason": "Qwen3 8B (4-bit) indirilmemiş",
+        }
+    )
+    window.event_data({"message": "3 aday"})
+    assert window.deep_notice == (
+        "Derin analiz kullanılamadı: Qwen3 8B (4-bit) indirilmemiş; "
+        "hızlı seçim kullanıldı."
+    )
+    window.launch(["suggest", "p"])
+    assert window.deep_notice is None
+    # The Adaylar "suggest" button follows the saved preference.
+    window.settings.setValue(prefs.DEEP, False)
+    monkeypatch.setattr(window, "run", launched.append)
+    window.review.folder = Path("/tmp/proje/.klipper")
+    window.action("suggest")
+    assert launched[-1] == ["suggest", "/tmp/proje/.klipper", "--fast"]
+    window.settings.setValue(prefs.DEEP, True)
+    window.action("suggest")
+    assert launched[-1] == ["suggest", "/tmp/proje/.klipper"]

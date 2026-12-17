@@ -1109,3 +1109,76 @@ def test_unknown_sensitivity_is_explained_in_turkish(
     assert exit_info.value.code == 2
     err = capsys.readouterr().err
     assert "hassasiyet" in err and "invalid choice" not in err
+
+
+def test_suggest_reports_the_selector_path_and_fallback(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    run_cli: Callable[..., int],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Deep analysis is the default; without models the CLI names the fallback."""
+    from klipper.selection import models
+    from klipper.selection.deep import DeepSelector
+
+    args = ["--out", str(tmp_path), "--section", "0:00-1:08", "--use-permission"]
+    assert run_cli("init", str(recording), *args) == 0
+    folder = capsys.readouterr().out.strip()
+    assert run_cli("transcribe", folder) == 0
+    capsys.readouterr()
+
+    assert run_cli("suggest", folder) == 0
+    out = capsys.readouterr().out
+    assert "Yöntem: Hızlı seçim" in out
+    assert (
+        "Derin analiz kullanılamadı: KLIPPER_DEEP=off ile kapatıldı; "
+        "hızlı seçim kullanıldı." in out
+    )
+    cache = json.loads((Path(folder) / "cache" / "selection.json").read_text())
+    assert cache["selector"] == "rules"
+    assert cache["fallback_reason"] == "KLIPPER_DEEP=off ile kapatıldı"
+
+    assert run_cli("suggest", folder, "--fast") == 0
+    out = capsys.readouterr().out
+    assert "Seçim yöntemi: Hızlı seçim." in out and "kullanılamadı" not in out
+
+    assert run_cli("suggest", folder, "--json-progress") == 0
+    (line,) = capsys.readouterr().out.splitlines()
+    event = json.loads(line)
+    assert event["selector"] == "rules" and "path" not in event
+    assert event["fallback_reason"] == "KLIPPER_DEEP=off ile kapatıldı"
+
+    # With (recorded) models the same command runs deep analysis.
+    calls: list[str] = []
+
+    class Replay:
+        model_id = "mlx-community/Qwen3-8B-4bit"
+        model_sha256 = "c" * 64
+
+        def generate(self, system: str, user: str, *, max_tokens: int) -> str:
+            calls.append(user)
+            return (
+                '{"ana_fikir": "Atölye için çalışmak şart.", "argumanlar": '
+                '[{"baslik": "Çalışmak şart", "ozet": "Kısa.", "tur": "tez", '
+                '"ilk": 1, "son": 3, "anahtar": 2}]}'
+            )
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(
+        models, "resolve_engines", lambda: models.Engines(generator=Replay())
+    )
+    assert run_cli("suggest", folder, "--deep") == 0
+    out = capsys.readouterr().out
+    assert "Seçim yöntemi: Derin analiz (Qwen3-8B-4bit)." in out
+    assert "Ana fikir: Atölye için çalışmak şart." in out
+    assert run_cli("suggest", folder, "--max", "1") == 0
+    capsys.readouterr()
+    assert len(calls) == 1  # cached: a new limit does not re-run the model
+    cache = json.loads((Path(folder) / "cache" / "selection.json").read_text())
+    assert cache["selector"] == "deep" and cache["main_idea"]
+    assert list((Path(folder) / "cache" / "deep").glob("llm-*.json"))
+    assert DeepSelector.name == "deep"

@@ -28,6 +28,9 @@ klipper-gui = "klipper.desktop:main"
 dev = ["pytest>=8", "ruff>=0.11"]
 gui = ["PySide6>=6.8", "pytest-qt>=4.4", {include-group = "asr"}]
 asr = ["mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'"]
+deep = [
+    "mlx-lm>=0.32,<0.33; sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
 
 [tool.uv.build-backend]
 module-name = "klipper"
@@ -41,7 +44,7 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 markers = [
-    "m2: requires Apple Silicon and a locally installed MLX Whisper model",
+    "m2: requires Apple Silicon and locally installed MLX models (Whisper, Qwen3)",
     "render: long full-quality renders; run with -m render",
 ]
 addopts = "-m 'not m2 and not render'"

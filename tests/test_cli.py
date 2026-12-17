@@ -104,8 +104,11 @@ def test_doctor_lists_checks_and_exits_for_missing_libass(
         "Python",
         "Apple Silicon",
         "Free disk",
+        "Deep analysis",
     ]
     assert "WARNING" in rows[8]
+    # Deep analysis is optional: a warning that names the fallback.
+    assert "WARNING" in rows[10] and "Fast selection is used instead." in rows[10]
     if not has_subtitles:
         assert "ERROR" in rows[5]
         assert "Install an FFmpeg build with libass/subtitles support" in rows[5]

@@ -126,6 +126,24 @@ CATALOG: dict[str, str] = {
     ),
     "media_failed": "Video işlenemedi. Ayrıntılar kayıtta.",
     "save_failed": "Klip kaydedilemedi: {path}",
+    # Deep analysis (local language models); reasons fill deep_fallback
+    "deep_fallback": "Derin analiz kullanılamadı: {reason}; hızlı seçim kullanıldı.",
+    "deep_disabled": "{variable} ile kapatıldı",
+    "deep_platform": "bu bilgisayarda MLX çalışmıyor (Apple Silicon Mac gerekir)",
+    "deep_package": "derin analiz paketi kurulu değil (`uv sync --group deep`)",
+    "deep_memory": "bellek yetersiz ({gb} GB; en az 8 GB gerekir)",
+    "deep_memory_run": "dil modeli çalışırken bellek yetmedi",
+    "deep_model_missing": "{model} indirilmemiş (`klipper doctor --download-models`)",
+    "deep_model_load": "{model} yüklenemedi",
+    "deep_output_invalid": "dil modelinin çıktısı okunamadı ({problem})",
+    "deep_failed": "derin analiz beklenmedik biçimde durdu ({problem})",
+    "deep_download_unavailable": "Modeller indirilemez: {reason}.",
+    "deep_download_failed": "Model indirilemedi: {problem}",
+    "deep_download_revision": "{model}: beklenmeyen sürüm indirildi",
+    "deep_download_cancelled": (
+        "İndirme durduruldu. Aynı komut kaldığı yerden sürdürür."
+    ),
+    "deep_download_ready": "Derin analiz modelleri hazır.",
     # Command input
     "minutes_invalid": "Toplam süre aktif süreden kısa olamaz.",
     "render_budget": (
