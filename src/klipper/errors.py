@@ -136,6 +136,7 @@ CATALOG: dict[str, str] = {
     "deep_model_missing": "{model} indirilmemiş (`klipper doctor --download-models`)",
     "deep_model_load": "{model} yüklenemedi",
     "deep_output_invalid": "dil modelinin çıktısı okunamadı ({problem})",
+    "deep_permission": "model dosyalarına erişim izni yok ({path})",
     "deep_failed": "derin analiz beklenmedik biçimde durdu ({problem})",
     "deep_download_unavailable": "Modeller indirilemez: {reason}.",
     "deep_download_failed": "Model indirilemedi: {problem}",

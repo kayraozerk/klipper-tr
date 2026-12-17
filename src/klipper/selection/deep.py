@@ -167,7 +167,7 @@ def _number(value: object) -> int | None:
         return None
     if isinstance(value, int):
         return value
-    if isinstance(value, str) and value.strip().isdigit():
+    if isinstance(value, str) and re.fullmatch(r"[0-9]{1,6}", value.strip()):
         return int(value.strip())
     if isinstance(value, float) and value.is_integer():
         return int(value)
@@ -234,6 +234,10 @@ def parse_output(raw: str, count: int) -> Parsed:
                 "anekdot" if kind.startswith(("anekdot", "hik")) else "tez",
             )
         )
+    if items and not arguments:
+        # An explicit [] means "no arguments"; a list of only broken items
+        # is an unusable answer, not an empty talk.
+        raise InvalidOutput(f"{len(items)} maddenin hiçbiri geçerli değil")
     main_idea = _text(data.get("ana_fikir"), 300) or None
     return Parsed(main_idea, arguments, repaired, problems)
 

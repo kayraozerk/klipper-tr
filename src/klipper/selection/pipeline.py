@@ -12,7 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from klipper.domain import Annotation, Transcript
-from klipper.errors import message
+from klipper.errors import KlipperError, message
 
 from . import (
     PATH_LABELS,
@@ -64,7 +64,11 @@ def select(
         )
     from .deep import DeepSelector
 
-    available = (engines or models.resolve_engines)()
+    try:
+        available = (engines or models.resolve_engines)()
+    except Exception as exc:  # noqa: BLE001 - any failure means "use rules"
+        problem = _problem(exc)
+        available = Engines(problem=problem)
     try:
         selector = DeepSelector(
             available.generator, available.embedder, cache_dir, progress
@@ -79,14 +83,8 @@ def select(
                     maximum=maximum,
                     sensitivity=sensitivity,
                 )
-            except DeepUnavailable as exc:
-                problem = exc
-            except MemoryError as exc:
-                problem = DeepUnavailable("deep_memory_run", repr(exc))
-            except (RuntimeError, OSError) as exc:
-                problem = DeepUnavailable(
-                    "deep_failed", repr(exc), problem=str(exc) or type(exc).__name__
-                )
+            except Exception as exc:  # noqa: BLE001 - KeyboardInterrupt passes
+                problem = _problem(exc)
             else:
                 names = [available.generator.model_id.rsplit("/", 1)[-1]]
                 if available.embedder is not None:
@@ -98,7 +96,8 @@ def select(
             try:
                 vectors = selector.sentence_vectors(transcript, annotations)
                 used = (available.embedder.model_id.rsplit("/", 1)[-1],)
-            except (DeepUnavailable, MemoryError, RuntimeError, OSError):
+            except Exception as exc:  # noqa: BLE001
+                _problem(exc)  # re-raises user input errors
                 vectors = None
         fallback: Selector = RuleSelector(vectors)
         result = fallback.select(
@@ -112,4 +111,30 @@ def select(
             engines=used,
         )
     finally:
-        available.close()
+        try:
+            available.close()
+        except Exception:  # noqa: BLE001 - freeing memory must not fail the run
+            pass
+
+
+def _problem(exc: Exception) -> DeepUnavailable:
+    """Turn any deep-analysis failure into a coded Turkish reason.
+
+    User input errors (an invalid ``--max`` or sensitivity) are re-raised:
+    they are not deep-analysis failures and the rule path would fail too.
+    """
+    if isinstance(exc, DeepUnavailable):
+        return exc
+    if isinstance(exc, KlipperError):
+        raise exc
+    if isinstance(exc, MemoryError):
+        return DeepUnavailable("deep_memory_run", repr(exc))
+    if isinstance(exc, ImportError):
+        return DeepUnavailable("deep_package", repr(exc))
+    if isinstance(exc, PermissionError):
+        return DeepUnavailable(
+            "deep_permission", repr(exc), path=exc.filename or str(exc)
+        )
+    return DeepUnavailable(
+        "deep_failed", repr(exc), problem=str(exc) or type(exc).__name__
+    )

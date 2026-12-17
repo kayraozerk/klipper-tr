@@ -497,3 +497,110 @@ def test_record_real_model_outputs(
         )
         matrix = np.load(next(tmp_path.glob("emb-*.npy")))
         np.save(RECORDED_EMB, matrix.astype(np.float16))
+
+
+# Review fixes (17-kontrol) --------------------------------------------------
+
+
+@pytest.mark.parametrize("value", ["²", "١٢", "1e3", "-3", " ", "9999999", 1.5])
+def test_non_ascii_or_odd_numbers_drop_the_item(value: object) -> None:
+    items = [{"ilk": value, "son": 4, "anahtar": 2}, {"ilk": 1, "son": 4, "anahtar": 2}]
+    parsed = parse_output(json.dumps({"argumanlar": items}), 10)
+    assert [(a.first, a.last) for a in parsed.arguments] == [(0, 3)]
+    assert parsed.problems == ["1. madde: geçersiz aralık"]
+
+
+def test_only_invalid_items_is_unusable_but_an_empty_list_is_valid() -> None:
+    broken = {"argumanlar": [{"ilk": "²", "son": 4}, {"ilk": 9, "son": 2}]}
+    with pytest.raises(InvalidOutput, match="hiçbiri geçerli değil"):
+        parse_output(json.dumps(broken), 10)
+    assert parse_output('{"argumanlar": []}', 10).arguments == []
+
+
+def test_all_invalid_ranges_fall_back_instead_of_zero_clips(tmp_path: Path) -> None:
+    raw = '{"ana_fikir": "x", "argumanlar": [{"ilk": "²", "son": 3, "anahtar": 2}]}'
+    result = select(
+        transcript(), cache_dir=tmp_path, engines=engines(generator=Replay(raw))
+    )
+    assert result.path == "rules" and result.fallback_code == "deep_output_invalid"
+    assert result.candidates == select_candidates(transcript()).candidates
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "text"),
+    [
+        (
+            PermissionError(13, "Permission denied", "/hub/model"),
+            "deep_permission",
+            "model dosyalarına erişim izni yok (/hub/model)",
+        ),
+        (
+            ImportError("No module named 'mlx_lm'"),
+            "deep_package",
+            "paketi kurulu değil",
+        ),
+        (KeyError("weights"), "deep_failed", "beklenmedik biçimde durdu"),
+    ],
+)
+def test_unexpected_errors_resolving_models_fall_back(
+    tmp_path: Path, error: Exception, code: str, text: str
+) -> None:
+    def resolve() -> Engines:
+        raise error
+
+    result = select(transcript(), cache_dir=tmp_path, engines=resolve)
+    assert result.path == "rules" and result.fallback_code == code
+    assert text in (result.fallback_reason or "")
+    assert path_message(result).startswith("Derin analiz kullanılamadı: ")
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (ImportError("mlx_lm"), "deep_package"),
+        (PermissionError(13, "Permission denied", "/x"), "deep_permission"),
+        (ValueError("bad shape"), "deep_failed"),
+        (TypeError("tokenizer"), "deep_failed"),
+    ],
+)
+def test_unexpected_errors_while_generating_fall_back(
+    tmp_path: Path, error: Exception, code: str
+) -> None:
+    result = select(
+        transcript(), cache_dir=tmp_path, engines=engines(generator=Failing(error))
+    )
+    assert result.path == "rules" and result.fallback_code == code
+
+
+def test_interrupt_and_user_input_errors_are_not_swallowed(tmp_path: Path) -> None:
+    from klipper.errors import KlipperError
+
+    with pytest.raises(KeyboardInterrupt):
+        select(
+            transcript(),
+            cache_dir=tmp_path,
+            engines=engines(generator=Failing(KeyboardInterrupt())),
+        )
+    with pytest.raises(KlipperError) as caught:
+        select(
+            transcript(),
+            maximum=0,
+            cache_dir=tmp_path,
+            engines=engines(generator=Replay(recorded_raw())),
+        )
+    assert caught.value.code == "max_invalid"
+
+
+def test_mlx_import_error_while_loading_is_coded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import sys
+
+    local = object.__new__(deep_models.MLXGenerator)
+    local.spec = deep_models.LLM_LARGE
+    local.path = tmp_path
+    local._loaded = None
+    monkeypatch.setitem(sys.modules, "mlx_lm", None)  # import raises ImportError
+    with pytest.raises(DeepUnavailable) as caught:
+        local._load()
+    assert caught.value.code == "deep_package"

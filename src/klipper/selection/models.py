@@ -299,11 +299,13 @@ class _Local:
                 raise DeepUnavailable("deep_model_missing", model=self.spec.label)
             offline()
             release_whisper()
-            from mlx_lm import load
-
+            try:
+                from mlx_lm import load
+            except ImportError as exc:
+                raise DeepUnavailable("deep_package", repr(exc)) from exc
             try:
                 self._loaded = load(str(self.path))
-            except (OSError, ValueError, RuntimeError, MemoryError) as exc:
+            except (OSError, ValueError, RuntimeError, MemoryError, ImportError) as exc:
                 raise DeepUnavailable(
                     "deep_model_load", str(exc), model=self.spec.label
                 ) from exc
