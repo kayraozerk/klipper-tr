@@ -206,7 +206,7 @@ def test_auto_exports_and_records_zero_candidates(
         == 0
     )
     report = capsys.readouterr().out
-    assert "Döküm bölümü 1/1" in report
+    assert "Konuşma metne dökülüyor: bölüm 1/1" in report
     assert "Aday" in report and "Çıktı klasörü:" in report
     assert "otomatik onaylandı" in report
     output = tmp_path / "Movies" / "Klipper"
@@ -236,7 +236,7 @@ def test_auto_exports_and_records_zero_candidates(
     mock_model.clear()
     assert run_cli("auto", str(recording), "--out", str(output), "--fresh") == 0
     report = capsys.readouterr().out
-    assert "Uygun aday bulunamadı" in report and "Dökümde cümle yok" in report
+    assert "Uygun aday bulunamadı" in report and "Konuşma metninde cümle yok" in report
     fresh = output / f"{recording.stem} (2)" / ".klipper"
     assert not store.open_project(fresh).exports
     # Permission defaults to "no" in the CLI as in the desktop app.
@@ -608,7 +608,7 @@ def test_auto_reliability_threshold(
         assert doc and selection.select_candidates(doc).candidates
     else:
         assert result == 0
-        assert "güvenilmez döküm: 3 cümle" in captured.out
+        assert "güvenilmez konuşma metni: 3 cümle" in captured.out
     assert not list(tmp_path.glob("*/*.mp4"))
 
 
@@ -1099,3 +1099,13 @@ def test_reusable_rechecks_the_source_after_computing_the_key(
     with pytest.raises(KlipperError) as caught:
         cli_session._reusable(folder, project, done)
     assert caught.value.code == "source_changed_late"
+
+
+def test_unknown_sensitivity_is_explained_in_turkish(
+    run_cli: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        run_cli("suggest", "proje", "--sensitivity", "loose")
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "hassasiyet" in err and "invalid choice" not in err

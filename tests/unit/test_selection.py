@@ -599,7 +599,7 @@ def test_unreliable_intervals_are_excluded_and_counted() -> None:
     )
     result = select_candidates(transcript, sensitivity="generous")
     assert result.candidates == []
-    assert "güvenilmez döküm: 1 cümle." in result.elimination_reasons
+    assert "güvenilmez konuşma metni: 1 cümle." in result.elimination_reasons
     transcript.sentences[2].range.start_ms = 20_000
     (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
     assert candidate.sentence_ids == ["s2"]

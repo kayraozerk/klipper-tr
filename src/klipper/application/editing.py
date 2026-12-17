@@ -156,7 +156,7 @@ def _transcript(folder: Path) -> Transcript:
     transcript = store.load_transcript(folder)
     if transcript is None:
         raise ValueError(
-            "Döküm bulunamadı. Önce klipper transcribe komutunu çalıştırın."
+            "Konuşma metni bulunamadı. Önce klipper transcribe komutunu çalıştırın."
         )
     return transcript
 
@@ -239,7 +239,7 @@ def shift_start(words: Sequence[Word], start_ms: int, delta: int) -> int:
     """Move a start boundary by whole words, snapping a free cut first."""
     starts = [word.range.start_ms for word in words]
     if not starts:
-        raise ValueError("Dökümde kelime yok.")
+        raise ValueError("Konuşma metninde kelime yok.")
     index = bisect_left(starts, start_ms)
     if index < len(starts) and starts[index] == start_ms:
         target = index + delta
@@ -252,7 +252,7 @@ def shift_end(words: Sequence[Word], end_ms: int, delta: int) -> int:
     """Move an end boundary by whole words, snapping a free cut first."""
     ends = [word.range.end_ms for word in words]
     if not ends:
-        raise ValueError("Dökümde kelime yok.")
+        raise ValueError("Konuşma metninde kelime yok.")
     index = bisect_right(ends, end_ms) - 1
     if index >= 0 and ends[index] == end_ms:
         target = index + delta
@@ -270,7 +270,7 @@ def snap(transcript: Transcript, ms: int, mode: Snap, side: str) -> int:
         for item in (transcript.words if mode == "word" else transcript.sentences)
     ]
     if not spans:
-        raise ValueError("Dökümde kelime yok.")
+        raise ValueError("Konuşma metninde kelime yok.")
     if side == "start":
         for span in spans:
             if span.start_ms <= ms < span.end_ms:

@@ -904,7 +904,7 @@ def select_candidates(
 
     sentences = transcript.sentences
     if not sentences:
-        return result([], ["Dökümde cümle yok."])
+        return result([], ["Konuşma metninde cümle yok."])
     lines = _lines(transcript, annotations, topics)
     ctx = _context(transcript, lines)
     windows = _argument_windows(ctx, _topic_segments(ctx))
@@ -912,12 +912,12 @@ def select_candidates(
     problems = []
     unreliable = sum(sentence.unreliable for sentence in sentences)
     if unreliable:
-        problems.append(f"güvenilmez döküm: {unreliable} cümle.")
+        problems.append(f"güvenilmez konuşma metni: {unreliable} cümle.")
     if not all(
         sentence.complete and line.words
         for sentence, line in zip(sentences, lines, strict=True)
     ):
-        problems.append("Dökümde eksik veya boş cümle var.")
+        problems.append("Konuşma metninde eksik veya boş cümle var.")
     if not windows:
         reasons = list(problems)
         reasons.append(

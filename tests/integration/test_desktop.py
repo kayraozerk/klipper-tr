@@ -435,7 +435,7 @@ def test_empty_auto(
     window.home.auto.click()
     wait_job(qtbot, window)
     assert window.pages.currentWidget() is window.review
-    assert "Dökümde cümle yok" in window.review.empty.text()
+    assert "Konuşma metninde cümle yok" in window.review.empty.text()
     assert not window.review.approve.isEnabled()
 
 

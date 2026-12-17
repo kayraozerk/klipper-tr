@@ -60,6 +60,16 @@ def _count(value: str) -> int:
     return number
 
 
+def _sensitivity(value: str) -> str:
+    """Parse --sensitivity with a Turkish message for unknown values."""
+    if value not in SENSITIVITIES:
+        raise argparse.ArgumentTypeError(
+            f"'{value}' geçersiz: hassasiyet {', '.join(SENSITIVITIES)} "
+            "değerlerinden biri olmalı (Seçici, Dengeli, Cömert)."
+        )
+    return value
+
+
 def _limit(value: str) -> int:
     """Parse an explicit --max; omitting it selects automatic mode."""
     digits = value.strip().lstrip("0")
@@ -411,7 +421,8 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         )
         parser.add_argument(
             "--sensitivity",
-            choices=SENSITIVITIES,
+            type=_sensitivity,
+            metavar="{" + ",".join(SENSITIVITIES) + "}",
             default=None,
             help="How readily a passage counts as an argument: selective, "
             "balanced or generous (default: balanced)",
@@ -585,13 +596,13 @@ def _transcribe(
         suffix = " (önbellekten)" if event.cached else ""
         _report(
             json_progress,
-            f"Döküm bölümü {event.completed}/{event.total}{suffix}",
+            f"Konuşma metne dökülüyor: bölüm {event.completed}/{event.total}{suffix}",
             completed=event.completed,
             total=event.total,
             stage="transcribe",
         )
 
-    _report(json_progress, f"Döküm hazırlanıyor ({model})", stage="transcribe")
+    _report(json_progress, f"Konuşma metne dökülüyor ({model})", stage="transcribe")
     return asr.transcribe(
         folder,
         MLXWhisper(model),
