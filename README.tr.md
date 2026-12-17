@@ -16,9 +16,10 @@
 
 <sub>Yukarıdaki demo gerçek bir kayıt değil; sentetik bir test videosu ve metin okuma sesiyle üretildi.</sub>
 
-> **Durum.** v1.0.0, ilk kararlı sürüm. Masaüstü uygulaması Türkçedir.
-> Sentetik ve metin okuma kayıtlarıyla denendi; gerçek bir yayında saha denemesi
-> bekleniyor, bkz. [sürüm notları](docs/release-notes/v1.0.0.md).
+> **Durum.** v1.1.0. Klipper Türkçe bir kaydın ana argümanlarını bulur ve her
+> argümandan tek klip üretir; isteğe bağlı yerel LLM ile "Derin analiz" yapar.
+> Seçim kalitesi yedi kayıtlık bir değerlendirme setinde ölçüldü ve henüz hedefin
+> altında; her klibi izleyin. Bkz. [sürüm notları](docs/release-notes/v1.1.0.md).
 
 ## Neden Klipper?
 
@@ -134,6 +135,7 @@ adları, sayıları ve olumsuzlukları kontrol edin. Depodaki örnek medya sente
 | v0.5.0 | Masaüstünde düzenleme (Düzelt ekranı, `klipper edit`) | Yayımlandı |
 | v0.6.0 | Sabit 9:16 kırpma, korunan bölgeler, alt bant, iki geçişli ses seviyesi, kullanıcı şablonları | Yayımlandı |
 | v1.0.0 | Kararlı sürüm, README vitrini, ölçümler | Yayımlandı |
+| v1.1.0 | Argüman tabanlı klipler, otomatik sayı, Derin analiz, Türkçe arayüz, güvenilirlik | Yayımlandı |
 
 ## Katkı
 

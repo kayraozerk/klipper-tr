@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
 ### Known limitations
 
 - Deep analysis does not yet meet the v1.1 quality targets on the evaluation set (Dengeli, confirmed arguments: precision 0.62, weighted coverage 0.46, truncated 0.22; targets 0.75 / 0.70 / 0.10). It is clearly more precise than the rule path outside the development recording, but the single global pass lists only 6–10 arguments per talk. It adds about 3 minutes for a 21-minute talk on an M2 (16 GB) with a 5.8 GB peak.
@@ -209,7 +211,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables.
 - Captions keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px and skip punctuation when highlighting speech.
 
-[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/kayraozerk/klipper-tr/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.4.0...v0.5.0
