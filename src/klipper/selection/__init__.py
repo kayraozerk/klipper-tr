@@ -17,6 +17,7 @@ from unicodedata import normalize
 from uuid import uuid5
 
 from klipper.domain import Annotation, Candidate, CandidateFlag, Range, Transcript
+from klipper.errors import KlipperError
 
 from ._text import (
     closes_argument,
@@ -812,7 +813,7 @@ def transcript_digest(transcript: Transcript) -> str:
 def validate_clip_duration(interval: Range) -> None:
     """Reject a clip that exceeds the hard duration limit."""
     if interval.end_ms - interval.start_ms > MAX_CLIP_MS:
-        raise ValueError(f"Klip süresi en fazla {MAX_CLIP_MS // 1000} saniye olabilir.")
+        raise KlipperError("clip_too_long", seconds=MAX_CLIP_MS // 1000)
 
 
 def range_with_question(
@@ -835,7 +836,7 @@ def range_with_question(
         if question < 0 or not lines[question].question:
             question = None
     if question is None:
-        raise ValueError("No associated question was found for this candidate.")
+        raise KlipperError("question_missing")
     while question > 0 and lines[question - 1].question:
         question -= 1
     start = min(candidate.range.start_ms, sentences[question].range.start_ms)
@@ -843,15 +844,14 @@ def range_with_question(
     interval = Range(start_ms=start, end_ms=end)
     validate_clip_duration(interval)
     if end - start < MIN_CLIP_MS:
-        raise ValueError(
-            "Candidate eliminated: including the question exceeds the "
-            "15–180 second duration limits."
+        raise KlipperError(
+            "question_limit", low=MIN_CLIP_MS // 1000, high=MAX_CLIP_MS // 1000
         )
     if any(
         s.unreliable and s.range.start_ms < end and s.range.end_ms > start
         for s in sentences
     ):
-        raise ValueError("Soru dahil edildiğinde aralık güvenilmez döküm içeriyor.")
+        raise KlipperError("question_unreliable")
     return interval
 
 
@@ -860,10 +860,7 @@ def validate_maximum(value: int | None) -> int | None:
     if value is None:
         return None
     if type(value) is not int or not 1 <= value <= MAX_CANDIDATES:
-        raise ValueError(
-            f"Klip üst sınırı 1–{MAX_CANDIDATES} arasında bir tam sayı olmalı; "
-            "sınırsız için boş bırakın (Otomatik)."
-        )
+        raise KlipperError("max_invalid", high=MAX_CANDIDATES)
     return value
 
 
@@ -883,7 +880,7 @@ def select_candidates(
     """
     maximum = validate_maximum(maximum)
     if sensitivity not in THRESHOLDS[RULES]:
-        raise ValueError(f"Bilinmeyen hassasiyet: {sensitivity}")
+        raise KlipperError("sensitivity_unknown", value=sensitivity)
     threshold = THRESHOLDS[RULES][sensitivity]
 
     def result(
@@ -907,7 +904,7 @@ def select_candidates(
 
     sentences = transcript.sentences
     if not sentences:
-        return result([], ["Dökümde cümle yok."])
+        return result([], ["Konuşma metninde cümle yok."])
     lines = _lines(transcript, annotations, topics)
     ctx = _context(transcript, lines)
     windows = _argument_windows(ctx, _topic_segments(ctx))
@@ -915,12 +912,12 @@ def select_candidates(
     problems = []
     unreliable = sum(sentence.unreliable for sentence in sentences)
     if unreliable:
-        problems.append(f"güvenilmez döküm: {unreliable} cümle.")
+        problems.append(f"güvenilmez konuşma metni: {unreliable} cümle.")
     if not all(
         sentence.complete and line.words
         for sentence, line in zip(sentences, lines, strict=True)
     ):
-        problems.append("Dökümde eksik veya boş cümle var.")
+        problems.append("Konuşma metninde eksik veya boş cümle var.")
     if not windows:
         reasons = list(problems)
         reasons.append(

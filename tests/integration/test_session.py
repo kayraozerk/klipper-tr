@@ -20,6 +20,7 @@ from klipper.application import session as session_module
 from klipper.asr.adapters import DEFAULT_MODEL, Model, Token
 from klipper.cli import main
 from klipper.domain import Range
+from klipper.errors import KlipperError, message
 from klipper.media import probe
 
 
@@ -99,7 +100,7 @@ def test_review_resume_and_measure(
     assert project.source.section.end_ms == 68000
     assert project.permission.use and project.permission.demo
     assert run_cli("suggest", project_arg) == 1
-    assert "Döküm bulunamadı" in capsys.readouterr().err
+    assert "Konuşma metni yok" in capsys.readouterr().err
     assert run_cli("transcribe", project_arg) == 0
     capsys.readouterr()
     assert run_cli("suggest", project_arg) == 0
@@ -143,7 +144,7 @@ def test_review_resume_and_measure(
     assert "Konum: 00:00:15.500" in capsys.readouterr().out
     assert store.open_project(folder) == reviewed
     assert run_cli("review", project_arg, "undersized", "--include-question") == 1
-    assert "Candidate eliminated" in capsys.readouterr().err
+    assert "Soru eklenince klip 15–180 sn" in capsys.readouterr().err
     assert store.open_project(folder) == reviewed
 
     assert (
@@ -205,7 +206,7 @@ def test_auto_exports_and_records_zero_candidates(
         == 0
     )
     report = capsys.readouterr().out
-    assert "Döküm bölümü 1/1" in report
+    assert "Konuşma metne dökülüyor: bölüm 1/1" in report
     assert "Aday" in report and "Çıktı klasörü:" in report
     assert "otomatik onaylandı" in report
     output = tmp_path / "Movies" / "Klipper"
@@ -235,7 +236,7 @@ def test_auto_exports_and_records_zero_candidates(
     mock_model.clear()
     assert run_cli("auto", str(recording), "--out", str(output), "--fresh") == 0
     report = capsys.readouterr().out
-    assert "Uygun aday bulunamadı" in report and "Dökümde cümle yok" in report
+    assert "Uygun aday bulunamadı" in report and "Konuşma metninde cümle yok" in report
     fresh = output / f"{recording.stem} (2)" / ".klipper"
     assert not store.open_project(fresh).exports
     # Permission defaults to "no" in the CLI as in the desktop app.
@@ -601,16 +602,13 @@ def test_auto_reliability_threshold(
     captured = capsys.readouterr()
     if bad == 4:
         assert result == 1
-        assert (
-            "Güvenilmez döküm (4/10 cümle)" in captured.err
-            and "--audio-track" in captured.err
-        )
+        assert "güvenilmez (4/10 cümle)" in captured.err
         assert "Adaylar değerlendiriliyor" not in captured.out
         doc = store.load_transcript(tmp_path / recording.stem / ".klipper")
         assert doc and selection.select_candidates(doc).candidates
     else:
         assert result == 0
-        assert "güvenilmez döküm: 3 cümle" in captured.out
+        assert "güvenilmez konuşma metni: 3 cümle" in captured.out
     assert not list(tmp_path.glob("*/*.mp4"))
 
 
@@ -734,9 +732,7 @@ def test_auto_explains_old_transcript_settings(
     monkeypatch.setattr(asr, "_check_language", no_model)
     assert run_cli("auto", str(source), "--out", str(out)) == 1
     captured = capsys.readouterr()
-    assert "eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh" in (
-        captured.err
-    )
+    assert "eski bir sürümle hazırlanmış" in captured.err and "--fresh" in captured.err
     assert "devam ediliyor" not in captured.out
 
 
@@ -895,6 +891,12 @@ def test_render_budget_needs_confirmation_when_unattended(
     events = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     budget = next(e for e in events if e.get("code") == "render_budget")
     assert budget["clips"] == 3 and "--yes" in budget["message"]
+    # The desktop rebuilds the same Turkish text from the event's fields.
+    limit = cli_session.RENDER_BUDGET_S // 60
+    assert budget["limit_min"] == limit
+    assert budget["message"].startswith(
+        message("render_budget", clips=3, minutes=budget["minutes"], limit=limit)
+    )
     assert not list(out.glob("*/*.mp4"))
     assert store.open_project(out / recording.stem / ".klipper").candidates
 
@@ -1094,5 +1096,16 @@ def test_reusable_rechecks_the_source_after_computing_the_key(
         return result
 
     monkeypatch.setattr(application.recipe, "prepare", change_while_keying)
-    with pytest.raises(ValueError, match="SHA-256"):
+    with pytest.raises(KlipperError) as caught:
         cli_session._reusable(folder, project, done)
+    assert caught.value.code == "source_changed_late"
+
+
+def test_unknown_sensitivity_is_explained_in_turkish(
+    run_cli: Callable[..., int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        run_cli("suggest", "proje", "--sensitivity", "loose")
+    assert exit_info.value.code == 2
+    err = capsys.readouterr().err
+    assert "hassasiyet" in err and "invalid choice" not in err

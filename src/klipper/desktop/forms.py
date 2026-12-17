@@ -2,10 +2,11 @@
 
 import argparse
 import shlex
+from html import escape
 from pathlib import Path
 
 from PySide6.QtCore import QLocale, Qt, Signal
-from PySide6.QtGui import QDoubleValidator, QIntValidator, QValidator
+from PySide6.QtGui import QDoubleValidator, QGuiApplication, QIntValidator, QValidator
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -25,6 +26,9 @@ from klipper.cli import build_parser
 from klipper.cli.session import _limit, project
 
 from . import strings as tr
+from .theme import label as label_widget
+
+FLAG_STYLE = "color:#8493aa;font-family:Menlo,monospace;font-size:12px"
 
 
 def registry(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
@@ -124,11 +128,15 @@ class Form(QWidget):
                 row.addWidget(browse)
             self.fields[dest] = field
             label = QLabel(
-                ("* " if action.required else "")
-                + title
-                + ("\n" if title and flags else "")
-                + flags
+                escape(("* " if action.required else "") + title)
+                + ("<br>" if title and flags else "")
+                + (
+                    f"<span style='{FLAG_STYLE}'>{escape(flags)}</span>"
+                    if flags
+                    else ""
+                )
             )
+            label.setTextFormat(Qt.TextFormat.RichText)
             label.setBuddy(field)
             field.setToolTip(tr.FIELDS.get(dest, action.help or dest))
             label.setToolTip(field.toolTip())
@@ -194,7 +202,7 @@ class Form(QWidget):
 
 
 class Tools(QWidget):
-    """A form for each command and access to the CLI's original help."""
+    """Gelişmiş: a form for each command and access to the CLI's own help."""
 
     requested = Signal(list)
     invalid = Signal(str)
@@ -202,6 +210,7 @@ class Tools(QWidget):
     def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
+        layout.addWidget(label_widget(tr.TOOLS_MENU, "title"))
         top = QHBoxLayout()
         self.combo = QComboBox()
         top.addWidget(self.combo, 1)
@@ -217,11 +226,14 @@ class Tools(QWidget):
         version.clicked.connect(lambda: self.requested.emit(["--version"]))
         top.addWidget(version)
         layout.addLayout(top)
+        layout.addWidget(label_widget(tr.ADVANCED_NOTE, "quiet"))
         stack = QStackedWidget()
         self.forms = {}
         for name, parser in registry(build_parser()).items():
             self.combo.addItem(
-                f"{name}   ·   {tr.COMMANDS.get(name, parser.description or name)}",
+                tr.COMMAND_ROW.format(
+                    title=tr.COMMANDS.get(name, parser.description or name), name=name
+                ),
                 name,
             )
             self.forms[name] = Form(name, parser)
@@ -232,10 +244,29 @@ class Tools(QWidget):
         scroll.setWidgetResizable(True)
         scroll.setWidget(stack)
         layout.addWidget(scroll)
+        row = QHBoxLayout()
+        row.addStretch()
+        copy = QPushButton(tr.COPY_COMMAND)
+        copy.clicked.connect(self.copy)
+        row.addWidget(copy)
         run = QPushButton(tr.START)
         run.setObjectName("primary")
         run.clicked.connect(self.submit)
-        layout.addWidget(run)
+        row.addWidget(run)
+        layout.addLayout(row)
+
+    def command_line(self) -> str:
+        """The same call as a terminal command, quoted for the shell."""
+        args = self.forms[self.combo.currentData()].arguments()
+        return shlex.join(["klipper", *args])
+
+    def copy(self) -> None:
+        try:
+            QGuiApplication.clipboard().setText(self.command_line())
+        except ValueError as exc:
+            self.invalid.emit(str(exc))
+        else:
+            self.invalid.emit(tr.COPIED)
 
     def submit(self) -> None:
         """Validate required entries before dispatch."""

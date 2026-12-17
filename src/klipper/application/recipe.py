@@ -8,6 +8,7 @@ from klipper import captions, store
 from klipper.captions.layout import Layout, Token
 from klipper.captions.track import _overlaps_protected_region
 from klipper.domain import Edit, Project, Transcript
+from klipper.errors import KlipperError
 from klipper.media import probe
 from klipper.render import RenderSpec
 from klipper.selection import validate_clip_duration
@@ -87,25 +88,25 @@ def prepare(folder: Path, project: Project, *, verify_source: bool = True) -> Re
     """Resolve absolute project stream indices to render's per-type positions."""
     edit = project.edit
     if edit is None:
-        raise ValueError("An edit is required for proof rendering.")
+        raise KlipperError("edit_required")
     validate_clip_duration(edit.range)
     transcript = store.load_transcript(folder)
     if transcript is None:
-        raise ValueError("Transcribe the project before rendering.")
+        raise KlipperError("transcript_required")
     project.validate_transcript(transcript)
     source = project.source
     path = folder / source.path
     if source.audio_index is None:
-        raise ValueError("Select an audio stream first.")
+        raise KlipperError("audio_required")
     info = probe(path)
     # Skipping the hash only serves a cheap key comparison, never a render.
     if verify_source and digest(path) != project.source_sha256:
-        raise ValueError("Source SHA-256 mismatch.")
+        raise KlipperError("source_changed", "Source SHA-256 mismatch.")
     style = captions.load_style(edit.style_id)
     framing = framing_.resolve(folder, project, edit, style)
     track = _track(edit, transcript, info.fps, framing)
     if not any(cue.text.strip() for cue in track.cues):
-        raise ValueError("No captions in the selected range.")
+        raise KlipperError("no_captions")
     ass = captions.render_ass(track)
     ass_hash = hashlib.sha256(ass.encode()).hexdigest()
     subtitle = folder / "cache" / "proofs" / f"{ass_hash}.ass"

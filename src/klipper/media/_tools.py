@@ -13,11 +13,24 @@ INSTALL_HINT = (
 
 
 class MediaError(Exception):
-    """A media operation failed with a user-facing explanation."""
+    """A media operation failed; ``code`` selects the Turkish catalogue text.
+
+    The message keeps the technical detail (paths, FFmpeg output) for logs.
+    """
+
+    code = "media_failed"
+
+    def __init__(self, *args: object, code: str | None = None, **params: object):
+        super().__init__(*args)
+        if code is not None:
+            self.code = code
+        self.params = params
 
 
 class MediaToolError(MediaError):
     """A required system executable is missing or cannot be started."""
+
+    code = "ffmpeg_missing"
 
 
 def find_tool(name: Tool) -> Path:

@@ -5,6 +5,7 @@ from uuid import UUID
 import pytest
 
 from klipper.domain import Annotation, Range, Sentence, Transcript
+from klipper.errors import KlipperError
 from klipper.selection import (
     MAX_CLIP_MS,
     MIN_CLIP_MS,
@@ -598,7 +599,7 @@ def test_unreliable_intervals_are_excluded_and_counted() -> None:
     )
     result = select_candidates(transcript, sensitivity="generous")
     assert result.candidates == []
-    assert "güvenilmez döküm: 1 cümle." in result.elimination_reasons
+    assert "güvenilmez konuşma metni: 1 cümle." in result.elimination_reasons
     transcript.sentences[2].range.start_ms = 20_000
     (candidate,) = select_candidates(transcript, sensitivity="generous").candidates
     assert candidate.sentence_ids == ["s2"]
@@ -612,8 +613,9 @@ def test_question_extension_respects_limits_and_reliability() -> None:
     transcript.sentences[0].flags.append("unreliable:english")
     (answer,) = select_candidates(transcript, sensitivity="generous").candidates
     assert answer.sentence_ids == ["s1"]
-    with pytest.raises(ValueError, match="güvenilmez döküm"):
+    with pytest.raises(KlipperError) as caught:
         range_with_question(answer, transcript, [])
+    assert caught.value.code == "question_unreliable"
     transcript.sentences[0].flags.clear()
     assert range_with_question(answer, transcript, []) == Range(
         start_ms=0, end_ms=35_000

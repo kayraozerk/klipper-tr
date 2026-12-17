@@ -2,7 +2,9 @@
 
 import sys
 
-ALREADY_OPEN = "Klipper zaten açık; mevcut pencere öne getirildi."
+from klipper.errors import message
+
+ALREADY_OPEN = message("already_running")
 
 
 def main() -> int:

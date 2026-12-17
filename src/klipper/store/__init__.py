@@ -13,6 +13,7 @@ from typing import TypeVar
 
 from pydantic import BaseModel
 
+from klipper import errors
 from klipper.domain import SCHEMA_VERSION, Project, Transcript
 
 _PROJECT = "project.json"
@@ -66,9 +67,12 @@ def atomic_write_json(path: Path, data: object) -> None:
 class LockBusyError(BlockingIOError):
     """Another Klipper process holds a lock; the message is user-facing Turkish."""
 
+    code = "project_busy"
+
     def __init__(self, path: Path) -> None:
         super().__init__(errno.EAGAIN, busy_message(path))
         self.filename = str(path)
+        self.params = {"where": f" ({Path(path).parent})"}
 
     def __str__(self) -> str:
         return str(self.strerror)
@@ -77,10 +81,7 @@ class LockBusyError(BlockingIOError):
 def busy_message(path: Path | str | None = None) -> str:
     """Explain a held lock (EAGAIN/EWOULDBLOCK, errno 35 on macOS) in Turkish."""
     where = f" ({Path(path).parent})" if path else ""
-    return (
-        f"Başka bir Klipper işi bu projeyi kullanıyor{where}. "
-        "O iş bitince aynı komutu tekrar çalıştırın."
-    )
+    return errors.message("project_busy", where=where)
 
 
 @contextmanager
@@ -111,26 +112,52 @@ def file_lock(path: Path, timeout: float = 0.0) -> Iterator[None]:
 class UnsupportedSchemaVersionError(ValueError):
     """The document declares a schema version this app cannot read."""
 
+    code = "schema_unsupported"
+
     def __init__(self, path: Path, version: object) -> None:
         self.path = path
         self.version = version
         super().__init__(f"{path}: unsupported schema_version {version!r}")
 
 
-class ProjectLockedError(RuntimeError):
-    """Another writer holds the project directory lock."""
+class _Coded:
+    """Mixin: a catalogue ``code`` that an instance may override."""
+
+    code = "unknown"
+
+    def __init__(self, *args: object, code: str | None = None, **params: object):
+        super().__init__(*args)
+        if code is not None:
+            self.code = code
+        self.params = params
 
 
-class ProjectConflictError(ValueError):
+class ProjectLockedError(_Coded, RuntimeError):
+    """Another writer holds the project directory lock (Turkish message)."""
+
+    code = "project_locked"
+
+    def __init__(self, folder: Path, *, unfinished: bool = False) -> None:
+        code = "project_unfinished" if unfinished else "project_locked"
+        super().__init__(errors.message(code, path=folder), code=code, path=folder)
+
+
+class ProjectConflictError(_Coded, ValueError):
     """The project on disk has a different identity or revision."""
 
+    code = "project_conflict"
 
-class TranscriptLinkError(ValueError):
+
+class TranscriptLinkError(_Coded, ValueError):
     """The project cannot use the requested transcript."""
 
+    code = "transcript_link"
 
-class ImmutableTranscriptError(ValueError):
+
+class ImmutableTranscriptError(_Coded, ValueError):
     """A different transcript already occupies the transcript file."""
+
+    code = "transcript_old"
 
 
 def _check_schema_version(path: Path, data: bytes) -> None:
@@ -159,10 +186,7 @@ def _writer_lock(folder: Path, timeout: float = 0.0) -> Iterator[None]:
         with file_lock(folder / _WRITER_LOCK, timeout or _WRITER_GRACE_S):
             yield
     except BlockingIOError as error:
-        raise ProjectLockedError(
-            f"Proje klasörü kilitli, başka bir Klipper işi yazıyor: {folder}. "
-            "O iş bitince aynı komutu tekrar çalıştırın."
-        ) from error
+        raise ProjectLockedError(folder) from error
 
 
 def _write_atomic(path: Path, document: Project | Transcript) -> None:
@@ -207,10 +231,7 @@ def _reader_lock(folder: Path, timeout: float = RECOVERY_WAIT_S) -> Iterator[boo
                 break
             except BlockingIOError as error:
                 if time.monotonic() >= deadline:
-                    raise ProjectLockedError(
-                        f"Proje klasörü kilitli, başka bir Klipper işi yazıyor: {folder}. "
-                        "O iş bitince aynı komutu tekrar çalıştırın."
-                    ) from error
+                    raise ProjectLockedError(folder) from error
                 time.sleep(0.02)
         yield True
     finally:
@@ -237,9 +258,7 @@ def _read_linked(folder: Path) -> tuple[Project, Transcript | None] | None:
                     return project, transcript
             if attempt < 2:
                 time.sleep(_READ_BACKOFF_S * (attempt + 1))
-    raise ProjectLockedError(
-        f"Proje kaydı tamamlanamadı: {folder}. Aynı komutu tekrar çalıştırın."
-    )
+    raise ProjectLockedError(folder, unfinished=True)
 
 
 def _pair_stamp(folder: Path) -> tuple[tuple[int, int, int] | None, ...]:
@@ -276,9 +295,7 @@ def _read_pair(folder: Path) -> tuple[Project, Transcript | None]:
             return pair
         if attempt < 2:
             time.sleep(_READ_BACKOFF_S * (attempt + 1))
-    raise ProjectLockedError(
-        f"Proje kaydı tamamlanamadı: {folder}. Aynı komutu tekrar çalıştırın."
-    )
+    raise ProjectLockedError(folder, unfinished=True)
 
 
 def _repair_v1(folder: Path) -> bool:
@@ -506,7 +523,10 @@ def publish_transcript(
         current = _read_document(folder / _PROJECT, Project)
         _linked_transcript(folder, current)
         if current != expected:
-            raise ProjectConflictError("Project changed during transcription. Retry.")
+            raise ProjectConflictError(
+                "Project changed during transcription. Retry.",
+                code="transcription_conflict",
+            )
         path = folder / _TRANSCRIPT
         old = path.read_bytes() if path.exists() else None
         archive: str | None = None
@@ -612,7 +632,11 @@ def _archive(history: Path, name: str, files: dict[str, bytes]) -> None:
         target = target_dir / filename
         if target.exists():
             if target.read_bytes() != data:
-                raise ProjectConflictError(f"Conflicting project archive: {target_dir}")
+                raise ProjectConflictError(
+                    f"Conflicting project archive: {target_dir}",
+                    code="archive_conflict",
+                    path=target_dir,
+                )
         else:
             atomic_write_bytes(target, data)
     # Make the new directory entries durable before the archived files matter.

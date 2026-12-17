@@ -25,6 +25,7 @@ from klipper.domain import (
     Source,
     Transcript,
 )
+from klipper.errors import KlipperError
 from klipper.media import probe
 
 pytestmark = pytest.mark.skipif(
@@ -183,12 +184,14 @@ def test_cli_export(
     quick = run("proof", "--quick")
     assert probe(quick["path"]).width == 540
     revision = quick["revision"]
-    with pytest.raises(ValueError, match="full proof"):
+    with pytest.raises(KlipperError) as error:
         application.approve(folder, revision)
+    assert error.value.code == "proof_missing"
     full = run("proof")
     assert quick["render_key"] == full["render_key"]
-    with pytest.raises(ValueError, match="Approve"):
+    with pytest.raises(KlipperError) as error:
         application.export(folder, folder)
+    assert error.value.code == "approval_required"
     run("approve", "--revision", str(revision))
     result = run("export", "-o", str(folder))
     video = Path(result["path"])
@@ -230,8 +233,9 @@ def test_cli_export(
     assert orphan.read_text() == "keep"
     assert video.read_bytes() == Path(full["path"]).read_bytes()
     Path(full["path"]).write_bytes(b"changed")
-    with pytest.raises(ValueError, match="SHA-256"):
+    with pytest.raises(KlipperError) as error:
         application.export(folder, folder)
+    assert error.value.code == "proof_corrupt"
 
 
 def test_revision_and_corrected_cue(folder: Path) -> None:
@@ -244,8 +248,9 @@ def test_revision_and_corrected_cue(folder: Path) -> None:
     current = store.save_project(folder, project)
     assert current.edit.approved_revision is None
     for revision in (full.revision, current.revision):
-        with pytest.raises(ValueError, match="revision"):
+        with pytest.raises(KlipperError) as error:
             application.approve(folder, revision)
+        assert error.value.code in {"approve_revision", "proof_outdated"}
     updated = application.proof(folder)
     assert updated.render_key != full.render_key
     application.approve(folder, updated.revision)
@@ -287,8 +292,10 @@ def test_preview_preserves_approval_but_new_full_proof_clears_it(
     replacement = application.proof(folder)
     assert replacement.path != full.path
     assert replacement.render_key == full.render_key
-    with pytest.raises(ValueError, match="Approve"):
+    with pytest.raises(KlipperError) as error:
         application.export(folder)
+    assert error.value.code == "approval_required"
     replacement.path.write_bytes(b"corrupt")
-    with pytest.raises(ValueError, match="SHA-256"):
+    with pytest.raises(KlipperError) as error:
         application.approve(folder, replacement.revision)
+    assert error.value.code == "proof_corrupt"

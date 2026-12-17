@@ -54,32 +54,43 @@ uv run klipper gui
 
 Aynı pencereyi `uv run klipper-gui` ile de açabilirsiniz. Apple Silicon Mac'te `gui` grubu konuşma tanıma bağımlılıklarını da kurar. Model dosyaları ayrıca indirilir. Pencere açıldıktan sonra bütün işlemler arayüzden yapılabilir.
 
-### Tek tıkla klip çıkarma
+### Ana Menü: tek tıkla klip hazırlama
 
-1. Alt satırda model, çevrimdışı çalışma, FFmpeg/libass ve yazı tipi durumuna bakın. Bir eksik varsa **Araçlar** panelinden **doctor** komutunu çalıştırın. Model ve yazı tipi ayrıntıları için JSON seçeneğini işaretleyin.
-2. Kaydı pencereye sürükleyin veya **Dosya Aç** ile seçin. Kullanım iznini ve demo/README iznini ayrı ayrı belirtin. Yalnızca izniniz olan kayıtları işleyin.
-3. **Otomatik klip çıkar** düğmesine basın. İlerlemeyi ve işlem günlüğünü pencerenin altından takip edin. **İptal** sonrasında **Yeniden başlat** aynı işi tekrar çalıştırır. Tamamlanan döküm parçaları yeniden kullanılabilir.
-4. **Çıktılar** ekranında her klibi seçip oynatın. Otomatik akış klipleri kendi onaylar. Paylaşmadan önce özellikle özel adları, sayıları ve olumsuz ifadeleri kontrol edin. **Klasörde göster** ile videoyu, SRT altyazısını ve JSON makbuzunu Finder'da bulun. Ana ekrandan başlatılan işlemler için hedef, Klipper'ı açtığınız klasördeki `çıktılar/<video adı>/` dizinidir.
-5. Aday çıkmazsa **Adaylar** ekranında eleme nedenlerini okuyun. Önceki bir çalışmaya **Son projeler** listesinden veya **Proje klasörünü aç** düğmesinden dönebilirsiniz. Klasörde `project.json` bulunmalıdır.
+Pencerenin üstünde **Ana Menü · Adaylar · Düzenle · Klipler** sekmeleri, sağda **⋯** menüsü ve **⚙ Ayarlar** bulunur. Proje açık değilken yalnız **Ana Menü** görünür; proje sekmeleri bir proje açılınca gelir.
+
+1. Alt satırdaki **Sistem hazır ✓** rozeti modeli, internetsiz çalışmayı, video araçlarını (FFmpeg/libass) ve yazı tipini özetler. Sorun varsa rozet **Sistemde N sorun var ›** olur; tıklayınca ayrıntı görünür. Ayrıntılı denetim için **⋯ › Gelişmiş komutlar** altında **Sistemi kontrol et** komutunu çalıştırın.
+2. Videoyu pencereye sürükleyin veya **Video seç…** (⌘O) ile seçin. **Hazırla** paneli açılır:
+   - **En fazla [Otomatik | N] klip**: Varsayılan **Otomatik**. Klipper ana fikirleri bulur ve her biri için bir klip hazırlar; bir sayı girerseniz bu sayıyı aşmaz, daha az güçlü fikir bulursa daha az üretir. Terminal karşılığı `--max N` (Otomatik için bayrak verilmez).
+   - **Hassasiyet** (Seçici / Dengeli / Cömert): bir bölümün ana fikir sayılması için ne kadar güçlü olması gerektiği. Terminal karşılığı `--sensitivity selective|balanced|generous`.
+   - **Yalnız bu aralık (isteğe bağlı)**: tutamaçları sürükleyin veya `10:00-25:00` yazın. Aralık hem **Klipleri hazırla** hem **Adım adım ilerle** akışında geçerlidir (`--section`).
+   - **Bu videoyu kullanma iznim var** ve **Tanıtım materyallerinde de kullanılabilir** izinleri ayrı ayrı işaretlenir. İzin varsayılan olarak kapalıdır; yalnız izniniz olan videoları işleyin.
+   - **Kayıt yeri** kliplerin gideceği klasörü gösterir. **Değiştir…** yalnız bu video için başka bir klasör seçer, **Finder'da göster** klasörü açar.
+3. **Klipleri hazırla** düğmesine basın. Panelde aşamalar (video okundu → konuşma metne dökülüyor → ana fikirler aranıyor → klipler oluşturuluyor), alt satırda aşama, sayaç ve kalan süre tahmini görünür. Günlük **Ayrıntılar ▸** altında kapalı durur; hata olunca kendiliğinden açılır. **İptal** sonrasında **Tekrar dene** aynı işi tekrar çalıştırır; tamamlanan konuşma metni parçaları yeniden kullanılır. Tahmini hazırlama süresi 10 dakikayı aşarsa Klipper önce onay ister.
+4. **Klipler** ekranında her klibi seçip oynatın. Otomatik akış klipleri kendi onaylar. Paylaşmadan önce özellikle özel adları, sayıları ve olumsuz ifadeleri kontrol edin. Ekran kayıt yerini gösterir; **Finder'da göster** videoyu, SRT altyazısını ve JSON makbuzunu bulur.
+5. Hiç klip çıkmazsa **Adaylar** ekranında nedenleri okuyun. Önceki bir çalışmaya **Son projeler** listesinden veya **Mevcut projeyi aç…** düğmesinden dönebilirsiniz. Klasörde `project.json` bulunmalıdır.
+
+**Kayıt yeri önceliği:** bu video için seçilen klasör → `KLIPPER_OUTPUT_DIR` ortam değişkeni → **Ayarlar**'da kaydedilen çıktı klasörü → varsayılan (depo içindeki `çıktılar/<video adı>/`, depo yoksa `~/Movies/Klipper`). Masaüstü kayıtlı tercihi terminale `--out` olarak geçirir, böylece iki yüzey aynı klasörü kullanır.
+
+**⚙ Ayarlar** (⌘,): çıktı klasörü, varsayılan klip sınırı (Otomatik veya bir sayı), varsayılan hassasiyet ve yeni videolarda kullanım izninin işaretli gelip gelmeyeceği. Ayarlar yalnız yeni çalıştırmaların başlangıç değerleridir; Hazırla panelinde her video için değiştirilebilir.
 
 ### Adım adım inceleme
 
-1. Dosyayı açın. İsterseniz iki tutamacı sürükleyerek konuk bölümünü seçin veya `10:00-25:00` gibi bir aralık yazın. Bu seçim yalnızca **Projeyi aç / adım adım** akışında geçerlidir.
-2. **Projeyi aç / adım adım**, **Döküm oluştur** ve **Adayları bul** düğmelerini sırayla kullanın. Her işlemin tamamlanmasını bekleyin.
-3. Listeden veya zaman çizelgesinden bir aday seçin. Sağda puan bileşenlerini ve uyarıyı tetikleyen ifadeleri inceleyin. **10 sn öncesi** ve **10 sn sonrası** kaydın sınırlarına kadar oynatır. Adaya dönmek için satırına yeniden tıklayın.
-4. **Soruyu dahil et** seçimi süreyi yeniden denetler. Soru eklendiğinde 15–180 saniye sınırının dışına çıkılırsa önceki aralık korunur. **Reddet** bu bilgisayardaki inceleme listesinde adayı işaretler. **Geri al** ile yeniden değerlendirebilirsiniz. Bu işaret otomatik seçimi değiştirmez.
-5. Altyazı şablonunu seçin. **Prova** ile hızlı önizlemeyi oynatın. **Onayla** tam çözünürlükte prova oluşturur ve doğrulanan sürümü onaylar. **Dışa aktar** onaylı dosyayı altyazı ve makbuzuyla kaydeder.
-6. **Ölçüm** penceresinde klibin kullanılıp kullanılmadığını, düzeltme sayısını ve aktif çalışma süresini girin. **Ölçümü kaydet** proje klasöründeki `olcum.csv` dosyasına bir satır ekler.
+1. Videoyu seçin, isterseniz aralığı belirleyin ve **Adım adım ilerle ›** bağlantısına basın. Proje açılır ve **Adaylar** ekranı gelir.
+2. **Yazıya dök** ve **Ana fikirleri bul** düğmelerini sırayla kullanın. Her işlemin tamamlanmasını bekleyin. Sonraki çalıştırmalarda düğmeler **Yeniden yazıya dök** ve **Ana fikirleri yeniden ara** olur.
+3. Listeden veya zaman çizelgesinden bir aday seçin. Her satırda süre ve **Ana fikir** yazar. Sağdaki **Neden bu aday?** bölümü adayın gücünü (●●●●○), neden seçildiğini ve dikkat edilecek ifadeleri gösterir. **‹ Önceki 10 sn** ve **Sonraki 10 sn ›** videonun sınırlarına kadar oynatır. Adaya dönmek için satırına yeniden tıklayın.
+4. **Soruyu da ekle** seçimi süreyi yeniden denetler. Soru eklendiğinde 15–180 saniye sınırının dışına çıkılırsa önceki aralık korunur. **Ele** bu bilgisayardaki inceleme listesinde adayı işaretler; **Geri al** ile yeniden değerlendirebilirsiniz. Bu işaret otomatik seçimi değiştirmez.
+5. Altyazı stilini seçin. **Taslak izle** hızlı önizlemeyi oynatır. **Onayla** tam kalitede hazırlar ve doğrulanan sürümü onaylar. **Dışa aktar** onaylı dosyayı altyazı ve makbuzuyla kaydeder.
+6. **⋯ › Pilot ölçümü** penceresinde klibin kullanılıp kullanılmadığını, düzeltme sayısını ve aktif çalışma süresini girin. **Kaydet** proje klasöründeki `olcum.csv` dosyasına bir satır ekler.
 
-### Düzelt: zaman, altyazı ve kadraj
+### Düzenle: süre, altyazılar ve kadraj
 
-**Adaylar** ekranında bir aday seçip **Düzelt** düğmesine basın. Seçim kaydedilir ve **Düzelt** sekmesi açılır. Bu ekrandaki her düğme arka planda `klipper edit` komutunu çalıştırır. Aynı düzeltmeyi terminalden de yapabilirsiniz. Her düzeltme proje revizyonunu bir artırır ve onayı düşürür. Üstte **Onay gerekli** rozeti görünür; dışa aktarmadan önce yeniden **Onayla** gerekir. Onaylı prova, güncel render tarifine artık uymuyorsa (ör. ses normalleştirmesi değiştiyse) rozet **Yeniden prova gerekli** olur ve dışa aktarma kapanır; **Onayla** ile yeni tam prova alın.
+**Adaylar** ekranında bir aday seçip **Düzenle** düğmesine basın. Seçim kaydedilir ve **Düzenle** sekmesi açılır. Bu ekrandaki her düğme arka planda `klipper edit` komutunu çalıştırır. Aynı düzeltmeyi terminalden de yapabilirsiniz. Her düzeltme proje revizyonunu bir artırır ve onayı düşürür. Üstte **Onay bekliyor** rozeti görünür; dışa aktarmadan önce yeniden **Onayla** gerekir. Onaylı prova, güncel render tarifine artık uymuyorsa (ör. ses normalleştirmesi değiştiyse) rozet **Değişti, yeniden onaylayın** olur ve dışa aktarma kapanır; **Onayla** ile yeni tam prova alın.
 
-- **Zaman**: Başlangıç ve bitiş için **− kelime** / **+ kelime** düğmeleri sınırı bir kelime kaydırır. Dökümde bir kelimeye tıklayınca, seçili sınır (başlangıç veya bitiş) o kelimeye oturur. **Cümle sınırına oturt** işaretliyse cümlenin başına veya sonuna oturur. Alt (⌥) tuşuyla tıklamak tıklanan noktadan serbest keser. Cümle ortasındaki kesimler ⚠ ile, süre 15–180 sn sınırına göre ✓/✗ ile gösterilir (tercihen 90 sn'ye kadar).
-- **Altyazı**: Tabloda her altyazının zamanı, metni ve durumu yer alır: ✗ taşma güvenli alana sığmayan satırı, ⚠ hız okuma hızı aşımını gösterir. Satırı seçin, metni düzeltip **Metni kaydet** ile kaydedin. Yeni satır, altyazıyı iki satıra böler. **Böl** imlecin bulunduğu kelimeden ikiye ayırır. **Sonrakiyle birleştir** iki altyazıyı birleştirir. **Bul / Değiştir** bütün altyazılarda uygulanır. **Sözlüğe ekle** doğru yazımı sonraki dökümlerde kullanılmak üzere kullanıcı sözlüğüne (`names.txt`) ekler. Metin düzeltmeleri dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. **Otomatik altyazıya dön** düzeltmeleri siler. Şablon (Reels/Sade) da bu sekmeden değiştirilebilir.
-- **Kadraj**: **Kadraj modu** listesinden **Sığdır (fit)** (varsayılan, görüntünün tamamı düz renk dolguyla 9:16 çerçeveye sığar) veya **Sabit 9:16 kırpma** seçilir. Solda kaynağın bir karesi görünür. Kırpmada 9:16 dikdörtgeni fareyle sürükleyin, tekerlekle büyütüp küçültün. Logo veya konuğu korumak için **Korunan bölge çiz** düğmesine basıp kare üzerinde dikdörtgen çizin; **Son bölgeyi sil** ve **Bölgeleri temizle** düzeltir. **Kadrajı kaydet** kırpmayı ve bölgeleri tek revizyonda kaydeder. Kırpma korunan bir bölgeyi keserse (bölge dikdörtgenin dışında kalırsa) klip otomatik olarak sığdırılır ve ⚠ uyarısı görünür. Sağdaki 9:16 önizleme sonucu, Instagram Reels güvenli alanını ve altyazı konumunu gösterir. Kaynağın alt %25'inde sabit, yüksek kontrastlı bir alt bant (lower third) algılanırsa altyazı banttan uzaklaştırılır. Kırpmada bant tuvalin altında kalır, altyazı bandın **üstüne** çıkar. Sığdırmada (fit) 16:9 görüntü altyazı çizgisinin üstünde biter ve bant görüntünün alt kenarındadır. Burada yukarı çıkmak altyazıyı konuşanın yüzüne taşırdı, bu yüzden altyazı görüntünün **altındaki** düz dolguya iner. Her iki durumda da güvenli alan içindeki en kısa yol seçilir. Kadraj değişikliği dökümü yeniden çalıştırmaz; revizyonu artırır ve onayı düşürür.
+- **Süre**: Başlangıç ve bitiş için **◀ 1 kelime** / **1 kelime ▶** düğmeleri sınırı bir kelime kaydırır. Dökümde bir kelimeye tıklayınca, seçili sınır (başlangıç veya bitiş) o kelimeye oturur. **Cümle başına/sonuna hizala** işaretliyse cümlenin başına veya sonuna oturur. Alt (⌥) tuşuyla tıklamak tıklanan noktadan serbest keser. Cümle ortasındaki kesimler ⚠ ile, süre 15–180 sn sınırına göre ✓/✗ ile gösterilir (tercihen 90 sn'ye kadar).
+- **Altyazılar**: Tabloda her altyazının zamanı, metni ve durumu yer alır: ✗ satıra sığmıyor işareti güvenli alana sığmayan satırı, ⚠ hızlı işareti okuma hızı aşımını gösterir. Satırı seçin, metni düzeltip **Kaydet** ile kaydedin. Yeni satır, altyazıyı iki satıra böler. **İkiye böl** imlecin bulunduğu kelimeden ikiye ayırır. **Sonrakiyle birleştir** iki altyazıyı birleştirir. **Bul / Değiştir** bütün altyazılarda uygulanır. **Doğru yazımı hatırla** doğru yazımı sonraki dökümlerde kullanılmak üzere kullanıcı sözlüğüne (`names.txt`) ekler. Metin düzeltmeleri dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. **Değişiklikleri geri al (otomatik altyazı)** düzeltmeleri siler. Şablon (Reels/Sade) da bu sekmeden değiştirilebilir.
+- **Kadraj**: **Görüntü** listesinden **Tamamını göster** (varsayılan, görüntünün tamamı düz renk dolguyla 9:16 çerçeveye sığar) veya **Kırp (9:16)** seçilir. Solda kaynağın bir karesi görünür. Kırpmada 9:16 dikdörtgeni fareyle sürükleyin, tekerlekle büyütüp küçültün. Logo veya konuğu korumak için **Korunan alan çiz** düğmesine basıp kare üzerinde dikdörtgen çizin; **Sonuncuyu sil** ve **Tümünü temizle** düzeltir. **Kadrajı kaydet** kırpmayı ve bölgeleri tek revizyonda kaydeder. Kırpma korunan bir bölgeyi keserse (bölge dikdörtgenin dışında kalırsa) klip otomatik olarak sığdırılır ve ⚠ uyarısı görünür. Sağdaki 9:16 önizleme sonucu, Instagram Reels güvenli alanını ve altyazı konumunu gösterir. Kaynağın alt %25'inde sabit, yüksek kontrastlı bir alt bant (lower third) algılanırsa altyazı banttan uzaklaştırılır. Kırpmada bant tuvalin altında kalır, altyazı bandın **üstüne** çıkar. Sığdırmada (fit) 16:9 görüntü altyazı çizgisinin üstünde biter ve bant görüntünün alt kenarındadır. Burada yukarı çıkmak altyazıyı konuşanın yüzüne taşırdı, bu yüzden altyazı görüntünün **altındaki** düz dolguya iner. Her iki durumda da güvenli alan içindeki en kısa yol seçilir. Kadraj değişikliği dökümü yeniden çalıştırmaz; revizyonu artırır ve onayı düşürür.
 
-Sağdaki **Hızlı prova** 540×960 boyutunda hızlı bir önizleme üretir. **Her düzeltmeden sonra hızlı prova** işaretliyse bu prova her düzeltmeden sonra kendiliğinden yapılır. **Onayla** son çözünürlükte tam prova üretir ve tam olarak o revizyonu onaylar. **Dışa Aktar ⌘E** penceresinde şablonu ve çıktı klasörünü seçersiniz. Kaydedilecek dosya adı önceden gösterilir. `c1.mp4` doluysa dosyanın üzerine yazılmaz; `c1_2.mp4` önerilir. Dışa aktarılan MP4 onaylanan provanın aynısıdır. Ardından düzeltme sayısı ve aktif süre önceden doldurulmuş **Ölçüm** formu açılır.
+Sağdaki **Taslak oluştur** 540×960 boyutunda hızlı bir önizleme üretir. **Her değişiklikte taslağı yenile** işaretliyse bu prova her düzeltmeden sonra kendiliğinden yapılır. **Onayla** son çözünürlükte tam prova üretir ve tam olarak o revizyonu onaylar. **Dışa aktar** (⌘E) penceresinde şablonu ve çıktı klasörünü seçersiniz. Kaydedilecek dosya adı önceden gösterilir. `c1.mp4` doluysa dosyanın üzerine yazılmaz; `c1_2.mp4` önerilir. Dışa aktarılan MP4 onaylanan provanın aynısıdır. Ardından düzeltme sayısı ve aktif süre önceden doldurulmuş **Pilot ölçümü** formu açılır.
 
 Terminal karşılıkları:
 
@@ -104,20 +115,25 @@ Sınırı daraltınca elle düzeltilmiş altyazılar silinmez. Kenardaki altyaz�
 
 Sözlüğe eklenen terim sonraki dökümlerin girdisine girer. Bu nedenle aynı kaydı yeniden döküme sokarken `transcribe --force` veya `auto --fresh` gerekir.
 
-### Araçlar ve kısayollar
+### Gelişmiş komutlar ve kısayollar
 
-**Araçlar** panelindeki listeden komutu seçin, yıldızlı alanları doldurun ve **Çalıştır** düğmesine basın. **Komut yardımı** özgün CLI yardımını günlükte gösterir. Örneğin **auto** formunda çıktı klasörünü, modeli, en fazla klip sayısını (boş: Otomatik) ve hassasiyeti seçebilirsiniz. Burada boş alanlar komutun kendi varsayılanlarını kullanır. Aynı kayıt için mevcut projeye devam edilirken ilk izinler korunur. İzinler değiştiyse **yeni proje** seçeneğini (`--fresh`) kullanın.
+**⋯ › Gelişmiş komutlar** (⌘⇧G) her CLI komutu için bir form açar; her form terminaldeki `klipper <komut>` ile aynıdır ve bayrak adları alan etiketinin altında gri olarak görünür. Listeden komutu seçin, yıldızlı alanları doldurun ve **Çalıştır** düğmesine basın. **Terminal komutunu kopyala** aynı çağrıyı terminal komutu olarak panoya alır. **Bu komutun yardımı** özgün CLI yardımını günlükte gösterir. Örneğin **auto** formunda en fazla klip sayısını (boş: Otomatik) ve hassasiyeti seçebilirsiniz. Boş alanlar komutun kendi varsayılanlarını kullanır. Aynı video için mevcut projeye devam edilirken ilk izinler korunur. İzinler değiştiyse **yeni proje** seçeneğini (`--fresh`) kullanın.
+
+Hata mesajları hem masaüstünde hem terminalde aynı Türkçe katalogdan gelir. Masaüstü hatanın ne olduğunu metinden değil, CLI'ın gönderdiği koddan anlar (`KLIPPER_ERROR_EVENTS=1` ortam değişkeniyle terminal de son satırda `{"error": "<kod>", ...}` JSON satırı basar).
 
 | Kısayol | İşlem |
 | --- | --- |
-| ⌘O | Dosya aç |
+| ⌘O | Video seç |
+| ⌘, | Ayarlar |
+| ⌘⇧G | Gelişmiş komutlar |
+| ⌘1 | Ana Menü |
 | Boşluk | Oynat veya duraklat |
 | J / K / L | 5 saniye geri git / duraklat / 5 saniye ileri git |
-| 1 / 2 / 3 | İlgili adaya git |
-| R | Adayı reddet veya reddi geri al |
-| ⌘E | Onaylı klibi dışa aktar (Düzelt ekranında dışa aktarma penceresini açar) |
-| [ / ] | Düzelt: başlangıcı bir kelime geri / ileri al |
-| { / } | Düzelt: bitişi bir kelime geri / ileri al |
+| 1 … 9 | İlgili adaya git |
+| R | Adayı ele veya geri al |
+| ⌘E | Onaylı klibi dışa aktar (Düzenle ekranında dışa aktarma penceresini açar) |
+| [ / ] | Düzenle: başlangıcı bir kelime geri / ileri al |
+| { / } | Düzenle: bitişi bir kelime geri / ileri al |
 
 ## 5. Klip üretin
 
@@ -159,7 +175,7 @@ Aday  Zaman                         Puan  Uyarılar     Çıktı
 ```
 
 - **Aday**: önerilen klibin sırası. En iyi öneri 1'dir.
-- **Zaman**: klibin kaydın neresinde olduğu (saat:dakika:saniye).
+- **Süre**: klibin kaydın neresinde olduğu (saat:dakika:saniye).
 - **Puan**: önerinin kural tabanlı puanı. Yüksek olan daha iyi bir aday demektir; kesin kalite ölçüsü değildir.
   - `Konu eşleşmesi +3`, `Bölüm başlangıcı +2`, `Bölüm sonu +1`, `Selamlama veya kapanış -1`
   - **Bilgi yoğunluğu** (“20 dakika”, “ekranı kapatın”, “çünkü”) · 1/5 (%20) → +1 · 2/5 (%40) → +2 · 5/5 (%100) → +2

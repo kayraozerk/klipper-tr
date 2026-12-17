@@ -104,12 +104,14 @@ class Player(QWidget):
         self.slider.sliderMoved.connect(self.seek)
         layout.addWidget(self.slider)
         row = QHBoxLayout()
-        for label, callback in [
-            (tr.BACK, lambda: self.jump(-5000)),
-            (tr.PLAY, self.toggle),
-            (tr.FORWARD, lambda: self.jump(5000)),
+        for label, tip, callback in [
+            (tr.BACK, tr.BACK_TIP, lambda: self.jump(-5000)),
+            (tr.PLAY, tr.PLAY_TIP, self.toggle),
+            (tr.FORWARD, tr.FORWARD_TIP, lambda: self.jump(5000)),
         ]:
             button = QPushButton(label)
+            button.setToolTip(tip)
+            button.setAccessibleName(tip)
             button.clicked.connect(callback)
             row.addWidget(button)
         layout.addLayout(row)

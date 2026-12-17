@@ -1,7 +1,6 @@
 """Command-line interface for project sessions and unattended exports."""
 
 import argparse
-import errno
 import json
 import math
 import re
@@ -26,6 +25,7 @@ from klipper.domain import (
     Range,
     Transcript,
 )
+from klipper.errors import KlipperError, describe, message
 from klipper.media import MediaError, MediaInfo, probe
 from klipper.selection import (
     MAX_CANDIDATES,
@@ -35,10 +35,9 @@ from klipper.selection import (
     validate_clip_duration,
 )
 
+from .failure import fail
+
 COMMANDS = {"init", "suggest", "review", "edit", "measure", "auto", "bench"}
-_OLD_TRANSCRIPT = (
-    "Bu proje eski döküm ayarlarıyla yapılmış; yeniden çözmek için --fresh kullanın."
-)
 _ERRORS = (OSError, ValueError, RuntimeError, MediaError, ImportError)
 # Render estimate: seconds of work per second of clip (two-pass loudness and
 # encode on an M2 Air) plus a fixed cost per clip. Above the budget, ask first.
@@ -50,15 +49,25 @@ RENDER_BUDGET_S = 600
 def _minutes(value: str) -> float:
     number = float(value)
     if not math.isfinite(number) or number < 0:
-        raise argparse.ArgumentTypeError("expected a finite, non-negative number")
+        raise argparse.ArgumentTypeError("sıfır veya daha büyük bir sayı girin")
     return number
 
 
 def _count(value: str) -> int:
     number = int(value)
     if number < 0:
-        raise argparse.ArgumentTypeError("expected a non-negative integer")
+        raise argparse.ArgumentTypeError("sıfır veya daha büyük bir tam sayı girin")
     return number
+
+
+def _sensitivity(value: str) -> str:
+    """Parse --sensitivity with a Turkish message for unknown values."""
+    if value not in SENSITIVITIES:
+        raise argparse.ArgumentTypeError(
+            f"'{value}' geçersiz: hassasiyet {', '.join(SENSITIVITIES)} "
+            "değerlerinden biri olmalı (Seçici, Dengeli, Cömert)."
+        )
+    return value
 
 
 def _limit(value: str) -> int:
@@ -78,13 +87,13 @@ def _limit(value: str) -> int:
 def _ordinal(value: str) -> int:
     number = int(value)
     if number < 1:
-        raise argparse.ArgumentTypeError("expected a positive integer")
+        raise argparse.ArgumentTypeError("1 veya daha büyük bir tam sayı girin")
     return number
 
 
 def _clock(value: str) -> int:
     if not re.fullmatch(r"(?:[0-9]+:){0,2}[0-9]+(?:\.[0-9]{1,3})?", value):
-        raise argparse.ArgumentTypeError("expected seconds, MM:SS or HH:MM:SS")
+        raise argparse.ArgumentTypeError("saniye, DD:SS veya SS:DD:SS biçiminde girin")
     fields = value.split(":")
     whole, _, fraction = fields.pop().partition(".")
     total = int(whole)
@@ -96,11 +105,11 @@ def _clock(value: str) -> int:
 def _section(value: str) -> Range:
     start, separator, end = value.partition("-")
     if not separator:
-        raise argparse.ArgumentTypeError("expected a section such as 10:00-25:00")
+        raise argparse.ArgumentTypeError("aralığı 10:00-25:00 biçiminde girin")
     try:
         return Range(start_ms=_clock(start), end_ms=_clock(end))
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("section end must be after its start") from exc
+        raise argparse.ArgumentTypeError("aralığın sonu başından sonra olmalı") from exc
 
 
 def project(value: str) -> Path:
@@ -127,7 +136,8 @@ def _rect(value: str) -> NormalizedRect:
         return NormalizedRect(x=x, y=y, width=width, height=height)
     except ValueError as exc:
         raise argparse.ArgumentTypeError(
-            "expected X,Y,W,H as fractions of the frame (0–1), e.g. 0.3,0,0.3164,1"
+            "x,y,genişlik,yükseklik değerlerini karenin oranı (0–1) olarak girin, "
+            "ör. 0.3,0,0.3164,1"
         ) from exc
 
 
@@ -161,6 +171,16 @@ def _permissions(parser: argparse.ArgumentParser, *, use: bool) -> None:
     )
 
 
+def _section_option(parser: argparse.ArgumentParser) -> None:
+    """The same section option for init and auto (Ana Menü's range)."""
+    parser.add_argument(
+        "--section",
+        type=_section,
+        metavar="START-END",
+        help="Only work on this part of the recording, e.g. 10:00-25:00",
+    )
+
+
 def language_option(parser: argparse.ArgumentParser) -> None:
     """Add the same language override to transcription commands."""
     parser.add_argument(
@@ -176,12 +196,7 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         "init", help="Create or resume a project in the recording's output folder"
     )
     init.add_argument("source", type=Path, help="Local recording to edit")
-    init.add_argument(
-        "--section",
-        type=_section,
-        metavar="START-END",
-        help="Only work on this part of the recording, e.g. 10:00-25:00",
-    )
+    _section_option(init)
     _permissions(init, use=False)
 
     suggest = subcommands.add_parser(
@@ -364,6 +379,7 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         "auto", help="Transcribe, select and export clips offline"
     )
     auto.add_argument("source", type=Path, help="Local recording to clip")
+    _section_option(auto)
     for parser in (init, auto):
         parser.add_argument(
             "--out",
@@ -405,7 +421,8 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         )
         parser.add_argument(
             "--sensitivity",
-            choices=SENSITIVITIES,
+            type=_sensitivity,
+            metavar="{" + ",".join(SENSITIVITIES) + "}",
             default=None,
             help="How readily a passage counts as an argument: selective, "
             "balanced or generous (default: balanced)",
@@ -515,19 +532,23 @@ def _confirm(args: argparse.Namespace, pending: list[Range]) -> bool | None:
     seconds = _estimate(pending)
     if seconds <= RENDER_BUDGET_S or args.yes:
         return True
-    message = (
-        f"{len(pending)} klip için tahmini render süresi yaklaşık "
-        f"{math.ceil(seconds / 60)} dk; {RENDER_BUDGET_S // 60} dk sınırını aşıyor."
+    params = dict(
+        clips=len(pending),
+        minutes=math.ceil(seconds / 60),
+        limit=RENDER_BUDGET_S // 60,
     )
+    text = message("render_budget", **params)
     if not args.json_progress and sys.stdin.isatty():
-        answer = input(f"{message} Devam edilsin mi? [e/H] ").strip().casefold()
+        answer = input(f"{text} Devam edilsin mi? [e/H] ").strip().casefold()
         return answer in {"e", "evet", "y", "yes"}
     _report(
         args.json_progress,
-        f"{message} Onaylamak için --yes ekleyin ya da --max N ile sınır koyun. "
+        f"{text} Onaylamak için --yes ekleyin ya da --max N ile sınır koyun. "
         "Adaylar projeye kaydedildi.",
         code="render_budget",
         estimate_s=round(seconds),
+        minutes=params["minutes"],
+        limit_min=params["limit"],
         clips=len(pending),
     )
     return None
@@ -575,12 +596,13 @@ def _transcribe(
         suffix = " (önbellekten)" if event.cached else ""
         _report(
             json_progress,
-            f"Döküm bölümü {event.completed}/{event.total}{suffix}",
+            f"Konuşma metne dökülüyor: bölüm {event.completed}/{event.total}{suffix}",
             completed=event.completed,
             total=event.total,
+            stage="transcribe",
         )
 
-    _report(json_progress, f"Döküm hazırlanıyor ({model})")
+    _report(json_progress, f"Konuşma metne dökülüyor ({model})", stage="transcribe")
     return asr.transcribe(
         folder,
         MLXWhisper(model),
@@ -591,21 +613,22 @@ def _transcribe(
 
 def _auto(args: argparse.Namespace) -> int:
     progress = args.json_progress
-    _report(progress, "Proje hazırlanıyor…")
+    _report(progress, "Proje hazırlanıyor…", stage="project")
     info, index = _audio(args.source, args.audio_track)
     folder, resumed = session.initialize(
         args.source,
         _permission(args),
+        section=args.section,
         output_dir=args.out,
         fresh=args.fresh,
         info=info,
         audio_index=index,
     )
     if resumed and asr.stale_transcript(folder, MLXWhisper):
-        raise ValueError(_OLD_TRANSCRIPT)
+        raise KlipperError("transcript_old")
     output = folder.parent
     label = "Proje (devam ediliyor)" if resumed else "Proje"
-    _report(progress, f"{label}: {folder}", project=str(folder))
+    _report(progress, f"{label}: {folder}", project=str(folder), stage="project")
     try:
         transcript = _transcribe(
             folder,
@@ -614,20 +637,17 @@ def _auto(args: argparse.Namespace) -> int:
             json_progress=progress,
         )
     except store.ImmutableTranscriptError as exc:
-        raise ValueError(_OLD_TRANSCRIPT) from exc
+        raise KlipperError("transcript_old") from exc
     count = sum(sentence.unreliable for sentence in transcript.sentences)
     total = len(transcript.sentences)
     if 10 * count > 3 * total:
-        raise ValueError(
-            f"Güvenilmez döküm ({count}/{total} cümle). Klip oluşturulmadı. "
-            "Ses izinin Türkçe olduğunu kontrol edin ve doğru izi --audio-track N ile seçin."
-        )
-    _report(progress, "Adaylar değerlendiriliyor…")
+        raise KlipperError("transcript_unreliable", count=count, total=total)
+    _report(progress, "Adaylar değerlendiriliyor…", stage="suggest")
     result = session.suggest(
         folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
     )
     if result is None:
-        raise ValueError("Döküm oluşturulamadı.")
+        raise KlipperError("transcript_failed")
     _report(progress, _settings(result))
     if not result.candidates:
         if progress:
@@ -667,6 +687,7 @@ def _auto(args: argparse.Namespace) -> int:
             f"Aday {index}/{len(candidates)} için tam prova hazırlanıyor…",
             completed=index - 1,
             total=len(candidates),
+            stage="render",
         )
         try:
             if job.error is not None:
@@ -676,7 +697,7 @@ def _auto(args: argparse.Namespace) -> int:
             if done is not None and not _reusable(folder, project, done):
                 # The output changed after planning. Rendering it now would
                 # bypass the render-budget confirmation, so stop this clip.
-                raise ValueError(OUTPUT_CHANGED)
+                raise KlipperError("output_changed")
             if done is not None:
                 reused += 1
                 _report(
@@ -694,7 +715,7 @@ def _auto(args: argparse.Namespace) -> int:
             exported = application.export(folder, **target)
         except _ERRORS as exc:
             failed += 1
-            print(f"Aday {index}: {_explain(exc)}", file=sys.stderr)
+            print(f"Aday {index}: {describe(exc).message}", file=sys.stderr)
             rows.append((*_auto_row(index, candidate, job.edit), "Dışa aktarılamadı"))
         else:
             written += 1
@@ -713,6 +734,7 @@ def _auto(args: argparse.Namespace) -> int:
             completed=len(candidates),
             total=len(candidates),
             **counts,
+            stage="render",
         )
         return int(bool(failed))
     _table(("Aday", "Zaman", "Güven", "Uyarılar", "Çıktı"), rows)
@@ -725,17 +747,8 @@ def _auto(args: argparse.Namespace) -> int:
     return int(bool(failed))
 
 
-SOURCE_CHANGED = (
-    "Kaynak video ilk kontrolden sonra değişti (SHA-256 eşleşmiyor). "
-    "Eski çıktılar kullanılmadı. Değişikliği geri alın veya --fresh ile yeni "
-    "proje başlatın."
-)
-
-
-OUTPUT_CHANGED = (
-    "Önceki çıktı planlamadan sonra değişti. Render onaysız başlatılmadı; "
-    "komutu yeniden çalıştırın."
-)
+SOURCE_CHANGED = message("source_changed_late")
+OUTPUT_CHANGED = message("output_changed")
 
 
 def _reusable(folder: Path, project: Project, path: Path) -> bool:
@@ -747,9 +760,9 @@ def _reusable(folder: Path, project: Project, path: Path) -> bool:
     if application.recipe.digest(folder / project.source.path) != (
         project.source_sha256
     ):
-        raise ValueError(SOURCE_CHANGED)
+        raise KlipperError("source_changed_late")
     if not _output_exists(path):
-        raise ValueError(session.STALE)
+        raise KlipperError("project_stale")
     try:
         receipt = json.loads(path.with_suffix(".json").read_bytes())
     except (OSError, ValueError):
@@ -759,7 +772,7 @@ def _reusable(folder: Path, project: Project, path: Path) -> bool:
     if application.recipe.digest(folder / project.source.path) != (
         project.source_sha256
     ):
-        raise ValueError(SOURCE_CHANGED)
+        raise KlipperError("source_changed_late")
     return (
         isinstance(receipt, dict)
         and receipt.get("source_sha256") == project.source_sha256
@@ -851,7 +864,7 @@ def _bench(args: argparse.Namespace) -> int:
         peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / divisor
         child_peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss / divisor
         if result is None:
-            raise ValueError("Döküm oluşturulamadı.")
+            raise KlipperError("transcript_failed")
         print(
             f"Süre: {elapsed:.2f} sn | Tepe RSS: {peak:.1f} MiB | Alt süreç tepe RSS: {child_peak:.1f} MiB | Aday: {len(result.candidates)}"
         )
@@ -891,7 +904,7 @@ def _edit(folder: Path, args: argparse.Namespace) -> int:
     if changes == editing.Changes(snap=args.snap) and args.cue is None:
         state = editing.state(folder, args.candidate)
         if args.expect_revision not in (None, state.project.revision):
-            raise ValueError(session.STALE)
+            raise KlipperError("project_stale")
     else:
         state = editing.apply(
             folder, args.candidate, changes, expected_revision=args.expect_revision
@@ -966,39 +979,15 @@ def _edit(folder: Path, args: argparse.Namespace) -> int:
     return 0
 
 
-def _explain(exc: Exception) -> str:
-    """Describe local errors in Turkish without raw errno text."""
-    if isinstance(exc, OSError) and exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
-        return store.busy_message(exc.filename)
-    if isinstance(exc, PermissionError):
-        return (
-            f"Erişim izni yok: {exc.filename or 'dosya'}. Klasör iznini kontrol edin."
-        )
-    if isinstance(exc, FileNotFoundError):
-        return f"Dosya veya klasör bulunamadı: {exc.filename or str(exc)}"
-    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
-        return "Diskte yeterli boş alan yok. Yer açıp aynı komutu tekrar çalıştırın."
-    if type(exc) is OSError:
-        return f"Dosya işlemi başarısız oldu: {exc.strerror or 'bilinmeyen hata'}"
-    if str(exc) == "Source SHA-256 mismatch.":
-        return SOURCE_CHANGED
-    return str(exc)
-
-
 def run(args: argparse.Namespace) -> int:
     """Run one project workflow command and report local errors."""
     try:
         return _run(args)
-    except KeyboardInterrupt:
-        hint = (
-            " Aynı komutu tekrar çalıştırın; kaldığı yerden sürer."
-            if args.command == "auto"
-            else ""
-        )
-        print(f"Kesildi.{hint}", file=sys.stderr)
+    except KeyboardInterrupt as exc:
+        fail(args.command, exc)
         return 130
     except _ERRORS as exc:
-        print(f"klipper {args.command}: {_explain(exc)}", file=sys.stderr)
+        fail(args.command, exc)
         return 1
 
 
@@ -1026,10 +1015,7 @@ def _run(args: argparse.Namespace) -> int:
             folder, maximum=args.maximum, sensitivity=args.sensitivity or "balanced"
         )
         if result is None:
-            print(
-                "Döküm bulunamadı. Önce klipper transcribe komutunu çalıştırın.",
-                file=sys.stderr,
-            )
+            fail(args.command, KlipperError("transcript_missing"))
             return 1
         available = store.open_project(folder).candidates
         if args.json_progress:
@@ -1093,7 +1079,7 @@ def _run(args: argparse.Namespace) -> int:
         print(result.path)
     else:
         if args.total_min is not None and args.total_min < args.active_min:
-            raise ValueError("Total minutes must be at least the active minutes.")
+            raise KlipperError("minutes_invalid")
         print(
             session.measure(
                 folder,

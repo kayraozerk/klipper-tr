@@ -1,96 +1,221 @@
-"""Turkish interface copy. CLI identifiers and log lines stay verbatim."""
+"""Single source of the desktop's Turkish interface copy.
 
+Rules (A · arayüz dili): sentence case, tabs and headings are nouns, buttons
+are imperative verbs, no CLI names or flags outside the Gelişmiş screen.
+New templates use named fields so a translation may reorder them. Error
+texts live in ``klipper.errors.CATALOG`` and are shared with the CLI.
+"""
+
+# --- Window and navigation -------------------------------------------------
 TITLE = "Klipper"
-HOME = "Başlangıç"
+TITLE_PROJECT = "Klipper — {project}"
+HOME = "Ana Menü"
 REVIEW = "Adaylar"
-TOOLS = "Araçlar"
-RESULTS = "Çıktılar"
-OPEN = "Dosya Aç"
-OPEN_PROJECT = "Proje klasörünü aç"
-DROP = "Kaydı buraya sürükleyin"
-INTRO = "Uzun bir kayıttaki ana fikirleri bulup her biri için altyazılı dikey klip oluşturun. Kaç klip çıkacağına uygulama karar verir."
+EDIT = "Düzenle"
+RESULTS = "Klipler"
+TOOLS = "Gelişmiş"
+TOOLS_MENU = "Gelişmiş komutlar"
+SETTINGS = "Ayarlar"
+MORE = "⋯"
+MORE_TIP = "Diğer"
+GEAR = "⚙"
+SETTINGS_TIP = "Ayarlar (⌘,)"
+
+# --- Ana Menü ---------------------------------------------------------------
+DROP = "Videoyu buraya sürükleyin"
+INTRO = (
+    "Uzun bir videodaki ana fikirleri bulur, her birini altyazılı dikey klibe "
+    "dönüştürür. Her şey bilgisayarınızda, internetsiz çalışır."
+)
+OPEN = "Video seç…"
+OPEN_TIP = "Video seç (⌘O)"
+CHANGE_VIDEO = "Değiştir"
+OPEN_PROJECT = "Mevcut projeyi aç…"
 RECENT = "Son projeler"
-RECENT_NONE = "Henüz proje yok. Bir kayıt veya proje klasörü açın."
-RECENT_ROW = "{}    ·    {} aday   /   {} çıktı"
-USE = "Kaydı kullanma iznim var"
-DEMO = "Demo ve README için ayrıca izin verildi"
-AUTO = "Otomatik klip çıkar"
-STEP = "Projeyi aç / adım adım"
-SECTION = "Bölüm seçimi (isteğe bağlı)   10:00-25:00"
-SECTION_NOTE = "Bölüm seçimi adım adım akışta geçerlidir."
-CHECKING = "Ortam denetleniyor…"
-STATUS = "Model  {} {}     ·     Çevrimdışı {}     ·     FFmpeg / libass {}     ·     Yazı tipi {}"
-CHECK_FAILED = "Ortam denetlenemedi. Araçlar → doctor ile ayrıntıları görün."
+RECENT_NONE = "Henüz proje yok. Başlamak için soldan bir video ekleyin."
+RECENT_ROW = "{name}\n{candidates} aday · {clips} klip · {when}   ●  {state}"
+STATE_DONE = "Klipler hazır"
+STATE_REVIEW = "İnceleniyor"
+STATE_NEW = "Yarım kaldı"
+VIDEO_INFO = "{duration} · {width}×{height}"
+USE = "Bu videoyu kullanma iznim var"
+DEMO = "Tanıtım materyallerinde de kullanılabilir"
+DEMO_TIP = "Klipper demosu ve README için ayrı izin"
+AUTO = "Klipleri hazırla"
+STEP = "Adım adım ilerle ›"
+STEP_TIP = "Projeyi açar; konuşmayı yazıya dökmeyi ve aramayı siz başlatırsınız."
+SECTION = "Yalnız bu aralık (isteğe bağlı)"
+SECTION_HINT = "ör. 10:00-25:00"
+SECTION_NOTE = "Sürükleyerek ya da yazarak videonun yalnız bir bölümünü seçin."
+OUTPUT = "Kayıt yeri"
+OUTPUT_CHANGE = "Değiştir…"
+OUTPUT_SHOW = "Finder'da göster"
+OUTPUT_ENV = "KLIPPER_OUTPUT_DIR ortam değişkeni bu klasörü belirliyor."
+
+# --- Clip count, sensitivity, deep analysis --------------------------------
+LIMIT = "En fazla"
+LIMIT_AUTO = "Otomatik"
+LIMIT_SUFFIX = " klip"
+LIMIT_NOTE_AUTO = (
+    "Klipper videodaki ana fikirleri bulur ve her biri için bir klip hazırlar. "
+    "Daha az güçlü fikir bulursa daha az üretir."
+)
+LIMIT_NOTE = (
+    "Klipper ana fikirleri bulur; {count} klipten fazla üretmez, "
+    "daha az bulursa daha az üretir."
+)
+SENSITIVITY = "Hassasiyet"
+SENSITIVITY_TIP = "Bir bölümün ana fikir sayılması için ne kadar güçlü olması gerekir"
+SENSITIVITIES = {
+    "selective": "Seçici",
+    "balanced": "Dengeli",
+    "generous": "Cömert",
+}
+DEEP = "Derin analiz"
+DEEP_TIP = "Yerel dil modeliyle ana fikirleri ve başlıkları daha iyi bulur"
+BUDGET_TITLE = "Uzun sürebilir"
+BUDGET_ASK = "{message}\n\nYine de bütün klipler hazırlansın mı?"
+BUDGET_YES = "Hazırla"
+BUDGET_NO = "Vazgeç"
+BUDGET_SKIPPED = "Klipler hazırlanmadı. Adaylar incelemeye hazır."
+
+# --- Ayarlar ----------------------------------------------------------------
+SETTINGS_TITLE = "Ayarlar"
+SET_OUTPUT = "Çıktı klasörü"
+SET_OUTPUT_DEFAULT = "Varsayılan: {path}"
+SET_LIMIT = "Varsayılan klip sınırı"
+SET_SENSITIVITY = "Varsayılan hassasiyet"
+SET_DEEP = "Derin analiz açık başlasın"
+SET_PERMISSION = "Yeni videolarda kullanım izni işaretli gelsin"
+SET_PERMISSION_TIP = (
+    "Kapalıysa her videoda izni bilinçli olarak işaretlersiniz (önerilen)."
+)
+SET_VERSION = "Sürüm {version}"
+SET_SAVE = "Kaydet"
+SET_RESET = "Varsayılana dön"
+
+# --- Status bar and progress ------------------------------------------------
+CHECKING = "Sistem kontrol ediliyor…"
+SYSTEM_OK = "Sistem hazır ✓"
+SYSTEM_ISSUES = "Sistemde {count} sorun var ›"
+STATUS_ITEMS = (
+    "Konuşma tanıma modeli ({model}) {model_ok}\nİnternetsiz çalışma {offline}\n"
+    "Video araçları (FFmpeg) {ffmpeg}\nAltyazı yazı tipi {font}"
+)
+CHECK_FAILED = "Sistem kontrolü tamamlanamadı ›"
 START = "Çalıştır"
 CANCEL = "İptal"
-RETRY = "Yeniden başlat"
-STOPPED = "İş iptal edildi."
+RETRY = "Tekrar dene"
+STOPPED = "İşlem iptal edildi."
 READY = "Hazır"
 DONE = "Tamamlandı"
-FAIL = "İş başarısız oldu"
-RUNNING = "{} çalışıyor…"
+FAIL = "İşlem tamamlanamadı"
+DETAILS = "Ayrıntılar ▸"
+DETAILS_OPEN = "Ayrıntılar ▾"
+STAGES = {
+    "auto": "Klipler hazırlanıyor…",
+    "init": "Proje hazırlanıyor…",
+    "transcribe": "Konuşma metne dökülüyor…",
+    "suggest": "Ana fikirler aranıyor…",
+    "review": "Aday hazırlanıyor…",
+    "proof": "Taslak oluşturuluyor…",
+    "approve": "Tam kalite hazırlanıyor…",
+    "export": "Dışa aktarılıyor…",
+    "edit": "Değişiklik kaydediliyor…",
+    "measure": "Ölçüm kaydediliyor…",
+    "doctor": "Sistem kontrol ediliyor…",
+    "bench": "Hız ölçülüyor…",
+    "cut": "Kesiliyor…",
+}
+RUNNING = "İşlem sürüyor…"
+PHASES = {
+    "project": "Video okunuyor",
+    "transcribe": "Konuşma metne dökülüyor",
+    "suggest": "Ana fikirler aranıyor",
+    "render": "Klipler oluşturuluyor",
+}
+PHASES_DONE = {
+    "project": "Video okundu",
+    "transcribe": "Konuşma metne döküldü",
+    "suggest": "Ana fikirler bulundu",
+    "render": "Klipler oluşturuldu",
+}
+PROGRESS = "{stage} · {done}/{total} {unit}"
+PROGRESS_LEFT = "{text} · ~{left} kaldı"
+UNIT_PARTS = "bölüm"
+UNIT_CLIPS = "klip"
+TRANSCRIBED = "Metne dökülüyor · {}/{} bölüm"
+CLIPS_READY = "{count} klip hazır."
+NO_CLIPS = "Bu videoda klip çıkacak kadar güçlü bir fikir bulunamadı."
+
+# --- Gelişmiş (CLI forms) ---------------------------------------------------
 MISSING = "Bu alanı doldurun: {}"
 INVALID = "Değeri kontrol edin: {}"
-REQUIRED = "* Zorunlu alan"
-HELP = "Komut yardımı"
-GENERAL_HELP = "Genel yardım"
-VERSION = "Sürüm"
+REQUIRED = "* zorunlu"
+HELP = "Bu komutun yardımı"
+GENERAL_HELP = "Tüm komutlar"
+VERSION = "Sürüm bilgisi"
+ADVANCED_NOTE = "Her komut, terminaldeki “klipper <komut>” ile aynıdır."
+COPY_COMMAND = "Terminal komutunu kopyala"
+COPIED = "Komut panoya kopyalandı."
 DEFAULT = "Varsayılan"
 DEFAULT_HINT = "Varsayılan: {}"
-BROWSE = "Seç…"
-FILE = "Dosya seçin"
+BROWSE = "Gözat…"
+FILE = "Video seçin"
 FOLDER = "Klasör seçin"
-SAVE = "Çıktı dosyasını seçin"
+SAVE = "Kaydedilecek yeri seçin"
+COMMAND_ROW = "{title} — {name}"
 COMMANDS = {
-    "doctor": "Ortamı denetle",
-    "auto": AUTO,
+    "doctor": "Sistemi kontrol et",
+    "auto": "Klipleri otomatik hazırla",
     "init": "Proje oluştur",
-    "transcribe": "Döküm oluştur",
-    "suggest": "Adayları bul",
+    "transcribe": "Konuşmayı yazıya dök",
+    "suggest": "Ana fikirleri bul",
     "review": "Adayı incele",
-    "edit": "Klibi düzelt",
-    "proof": "Prova oluştur",
-    "approve": "Provayı onayla",
+    "edit": "Klibi düzenle",
+    "proof": "Taslak/tam kalite oluştur",
+    "approve": "Klibi onayla",
     "export": "Dışa aktar",
-    "measure": "Ölçüm kaydet",
-    "cut": "Dikey kesit oluştur",
-    "bench": "Performansı ölç",
-    "gui": "Ana ekranı aç",
+    "measure": "Pilot ölçümü kaydet",
+    "cut": "Hızlı dikey kesim (altyazısız)",
+    "bench": "Hız testi",
+    "gui": "Masaüstü uygulamasını aç",
 }
 FIELDS = {
-    "source": "Kaynak video",
+    "source": "Video",
     "project": "Proje klasörü",
     "candidate": "Aday kimliği veya sıra numarası",
     "start": "Başlangıç (sn)",
     "end": "Bitiş (sn)",
-    "audio_track": "Ses izi (0 ilk iz)",
-    "output": "Çıktı dosyası",
-    "force": "Eski dökümü arşivle ve bağlı düzenlemeleri sıfırla",
+    "audio_track": "Ses kanalı (0 = ilk)",
+    "output": "Kaydedilecek dosya",
+    "force": "Metni baştan çıkar (eski metin arşivlenir, düzenlemeler sıfırlanır)",
     "json_progress": "İlerlemeyi JSON satırlarıyla bildir",
-    "quick": "Hızlı prova (540 × 960)",
-    "revision": "Onaylanacak güncel revizyon",
+    "quick": "Taslak (540×960, hızlı)",
+    "revision": "Onaylanacak düzenleme no.",
+    "expect_revision": "Beklenen düzenleme no.",
     "output_dir": "Çıktı klasörü",
     "out": "Çıktı klasörü",
-    "section": "Bölüm (ör. 10:00-25:00)",
+    "section": "Yalnız bu aralık (ör. 10:00-25:00)",
     "use_permission": USE,
     "demo_permission": DEMO,
-    "include_question": "Soruyu dahil et",
-    "context": "İki taraftaki bağlam (sn)",
-    "at": "Kaynakta konum (sn)",
+    "include_question": "Soruyu da ekle",
+    "context": "Önceki/sonraki bölüm (sn)",
+    "at": "Videoda konum (sn)",
     "used": "Klip kullanıldı mı?",
     "edits": "Düzeltme sayısı",
     "active_min": "Aktif çalışma (dk)",
     "total_min": "Bekleme dahil toplam (dk)",
     "method": "Yöntem",
     "fresh": "Önceki projeyi sürdürmeden yeni proje aç",
-    "maximum": "En fazla klip sayısı (boş: Otomatik)",
-    "sensitivity": "Hassasiyet",
-    "yes": "Uzun render süresini önceden onayla",
-    "model": "Yerel model",
-    "allow_language_mismatch": "Dil uyuşmazlığına rağmen devam et",
-    "select_only": "Bağlam videosu üretmeden seçimi kaydet",
-    "style": "Altyazı şablonu",
-    "snap": "Sınırın oturacağı yer",
+    "maximum": "En fazla klip (boş = otomatik)",
+    "sensitivity": SENSITIVITY,
+    "yes": "Uzun hazırlama süresini önceden onayla",
+    "model": "Konuşma tanıma modeli",
+    "allow_language_mismatch": "Ses Türkçe görünmese de devam et",
+    "select_only": "Yalnız seçimi kaydet (önizleme üretme)",
+    "style": "Altyazı stili",
+    "snap": "Hizalama",
     "start_word": "Başlangıcı kelime kaydır (− geri)",
     "end_word": "Bitişi kelime kaydır (− geri)",
     "replace": "Bul ve değiştir (iki değer)",
@@ -100,12 +225,12 @@ FIELDS = {
     "split_at": "Bölmede ilk parçadaki kelime sayısı",
     "merge": "Sonraki altyazıyla birleştir",
     "reset_captions": "Altyazı düzeltmelerini sil, otomatiğe dön",
-    "add_term": "Sözlüğe eklenecek yazım",
+    "add_term": "Doğru yazımı hatırla",
     "dry_run": "Yalnız kaydedilecek dosya adını göster",
-    "frame": "Kadraj modu",
-    "crop": "9:16 kırpma dikdörtgeni (x,y,g,y; 0–1)",
-    "protect": "Korunan bölgeler (x,y,g,y; 0–1), birden çoksa boşlukla ayırın",
-    "clear_protect": "Bütün korunan bölgeleri kaldır",
+    "frame": "Görüntü",
+    "crop": "Kırpma alanı (x, y, genişlik, yükseklik; 0–1)",
+    "protect": "Korunan alanlar (x, y, genişlik, yükseklik; 0–1), boşlukla ayırın",
+    "clear_protect": "Bütün korunan alanları kaldır",
 }
 CHOICES = {
     "yes": "Evet",
@@ -117,115 +242,139 @@ CHOICES = {
     "word": "Kelime",
     "sentence": "Cümle",
     "free": "Serbest",
-    "fit": "Sığdır (fit)",
-    "crop": "Sabit 9:16 kırpma",
-    "selective": "Seçici",
-    "balanced": "Dengeli",
-    "generous": "Cömert",
+    "fit": "Tamamını göster",
+    "crop": "Kırp (9:16)",
+    **SENSITIVITIES,
 }
-PREVIEW = "Önizleme   /   9:16"
-INSPECT = "İnceleme"
-BEFORE = "‹ 10 sn öncesi"
-AFTER = "10 sn sonrası ›"
-NO_CONTEXT = "Bu yönde başka görüntü yok."
-PLAY = "Oynat / Duraklat"
-BACK = "−5 sn"
-FORWARD = "+5 sn"
-NO_MEDIA = "Qt Multimedia yüklenemedi. Oynatma kullanılamıyor."
+
+# --- Adaylar ----------------------------------------------------------------
+PREVIEW = "Video"
+INSPECT = "Neden bu aday?"
+BEFORE = "‹ Önceki 10 sn"
+AFTER = "Sonraki 10 sn ›"
+NO_CONTEXT = "Videonun başına/sonuna gelindi."
+PLAY = "⏯"
+PLAY_TIP = "Oynat / duraklat (boşluk)"
+BACK = "⏪ 5 sn"
+BACK_TIP = "5 sn geri (J)"
+FORWARD = "5 sn ⏩"
+FORWARD_TIP = "5 sn ileri (L)"
+NO_MEDIA = "Video oynatıcı yüklenemedi. Oynatma kullanılamıyor."
 PLAY_ERROR = "Video oynatılamadı"
-CANDIDATE = "{}    {} – {}    ·    {:g} sn\n{}"
-POINTS = "Puan  {:g}"
+REVIEW_COUNT = "Adaylar ({count})"
+CANDIDATE = "{number} · {start}–{end} · {seconds} sn\nAna fikir: {idea}"
+STRENGTH = "Güç {dots}"
+STRENGTH_TIP = "Puan {score}"
+WHY_GOOD = "Neden seçildi"
+WARNINGS_TITLE = "Dikkat"
 WARNINGS = {
-    "soru_eksik": "Soru eksik",
-    "olumsuzluk": "Olumsuzluk",
-    "kisi_kurum_adi": "Kişi veya kurum adı",
-    "tavsiye": "Tavsiye",
+    "soru_eksik": "Soru kırpılmış olabilir",
+    "olumsuzluk": "Olumsuz ifade var",
+    "kisi_kurum_adi": "Kişi/kurum adı geçiyor",
+    "tavsiye": "Tavsiye içeriyor",
 }
-NO_FLAGS = "Eşleşen uyarı yok."
-NONE = "Uygun aday bulunamadı."
-NEXT_TRANSCRIBE = "Önce kaydı yazıya dökün."
-NEXT_SUGGEST = "Döküm hazır. Adayları bulmak için taramayı başlatın."
-REJECT = "Reddet"
-REJECTED = "Reddedildi"
+NO_FLAGS = "Dikkat edilecek bir şey yok."
+NONE = NO_CLIPS
+NEXT_TRANSCRIBE = "Önce konuşmayı yazıya dökün."
+NEXT_SUGGEST = "Konuşma metni hazır. Ana fikirleri bulmak için aramayı başlatın."
+TRANSCRIBE = "Yazıya dök"
+SUGGEST = "Ana fikirleri bul"
+RETRANSCRIBE = "Yeniden yazıya dök"
+RESUGGEST = "Ana fikirleri yeniden ara"
+REJECT = "Ele"
+REJECTED = "Elendi"
 RESTORE = "Geri al"
-PROOF = "Prova"
+PROOF = "Taslak izle"
 APPROVE = "Onayla"
+APPROVE_TIP = "Tam kalitede hazırlar ve onaylar"
 EXPORT = "Dışa aktar"
-APPROVAL = "Onay gerekli"
-APPROVED = "Onaylandı"
-REPROOF = "Yeniden prova gerekli"
-FORMAT = "1080 × 1920   ·   H.264   ·   AAC   ·   {} LUFS\nMP4 + SRT + JSON"
-MEASURE = "Ölçüm"
-SAVE_MEASURE = "Ölçümü kaydet"
+APPROVAL = "Onay bekliyor"
+APPROVED = "Onaylandı ✓"
+REPROOF = "Değişti, yeniden onaylayın"
+FORMAT = "Reels için hazır (1080×1920)"
+FORMAT_TIP = "1080 × 1920 · H.264 · AAC · {} LUFS · MP4 + SRT + JSON"
+MEASURE = "Pilot ölçümü"
+SAVE_MEASURE = "Kaydet"
 CLOSE = "Kapat"
-SHOW = "Klasörde göster"
-WATCH = "Paylaşmadan önce her klibi izleyin ve altyazıları kontrol edin."
 OPEN_ERROR = "Proje açılamadı"
-QUESTION_LIMIT = (
-    "Soru eklenince süre 15–180 sn sınırının dışına çıkıyor. Bu seçim elendi."
-)
-NO_QUESTION = "Bu adayla ilişkili soru bulunamadı."
 MISSING_GUI = "Masaüstü için uv sync --group gui çalıştırın."
-TRANSCRIBED = "Döküm bölümü {}/{}"
-NO_MODEL = "Yerel model bulunamadı veya eksik. Model kurulumunu kontrol edin."
-MINUTES_ERROR = "Toplam süre aktif süreden kısa olamaz."
-EDIT = "Düzelt"
-EDIT_TITLE = "Düzelt   ·   aday {}   ·   {} – {}"
-TIME = "Zaman"
-CAPTIONS = "Altyazı"
+
+# --- Klipler ----------------------------------------------------------------
+SHOW = "Finder'da göster"
+WATCH = "Paylaşmadan önce her klibi izleyin ve altyazıları kontrol edin."
+NO_EXPORTS = "Henüz dışa aktarılmış klip yok."
+RESULTS_COUNT = "Klipler ({count})"
+
+# --- Düzenle ----------------------------------------------------------------
+EDIT_TITLE = "Aday {}   ·   {}–{}"
+TIME = "Süre"
+CAPTIONS = "Altyazılar"
 FRAMING = "Kadraj"
 START_AT = "Başlangıç   {}"
 END_AT = "Bitiş   {}"
-LESS_WORD = "− kelime"
-MORE_WORD = "+ kelime"
-DURATION = "Süre  {:.1f} sn   {}   (15–180 sn, tercihen 90 sn'ye kadar)"
-CLICK_SETS = "Dökümde tıklama:"
-CLICK_START = "Başlangıcı ayarlar"
-CLICK_END = "Bitişi ayarlar"
-SENTENCE_SNAP = "Cümle sınırına oturt"
-CLICK_HINT = "Tıklanan sınır kelimeye oturur. Alt (⌥) ile tıklarsanız serbest keser. Kısayol: [ ] başlangıç, { } bitiş."
-NO_WARNINGS = "Uyarı yok."
-REVISION = "Revizyon {}"
-QUICK = "Hızlı prova"
-QUICK_AUTO = "Her düzeltmeden sonra hızlı prova"
-BACK_TO_REVIEW = "Adaylara dön"
-EXPORT_E = "Dışa Aktar  ⌘E"
+LESS_WORD = "◀ 1 kelime"
+MORE_WORD = "1 kelime ▶"
+DURATION = "Süre {} sn {} (15–180 sn, ideal 90 sn'ye kadar)"
+CLICK_SETS = "Metne tıklayınca:"
+CLICK_START = "başlangıcı taşı"
+CLICK_END = "bitişi taşı"
+SENTENCE_SNAP = "Cümle başına/sonuna hizala"
+CLICK_HINT = (
+    "Tıkladığınız kelimeye hizalanır. ⌥ ile tıklarsanız tam o ana keser. "
+    "Kısayollar: [ ] başlangıç, { } bitiş."
+)
+NO_WARNINGS = "Dikkat edilecek bir şey yok."
+REVISION = "Düzenleme no. {}"
+QUICK = "Taslak oluştur"
+QUICK_AUTO = "Her değişiklikte taslağı yenile"
+BACK_TO_REVIEW = "‹ Adaylar"
+EXPORT_E = "Dışa aktar"
+EXPORT_TIP = "Dışa aktar (⌘E)"
 CUE_HEADERS = ("Zaman", "Metin", "Durum")
 CUE_OK = "✓"
-CUE_OVERFLOW = "✗ taşma"
-CUE_FAST = "⚠ hız {:.0f} kr/sn"
-SAVE_TEXT = "Metni kaydet"
-SPLIT = "Böl"
+CUE_OVERFLOW = "✗ satıra sığmıyor"
+CUE_FAST = "⚠ hızlı: {:.0f} karakter/sn"
+SAVE_TEXT = "Kaydet"
+SPLIT = "İkiye böl"
 MERGE = "Sonrakiyle birleştir"
-RESET = "Otomatik altyazıya dön"
+RESET = "Değişiklikleri geri al (otomatik altyazı)"
 FIND = "Bul"
 REPLACE = "Değiştir"
 REPLACE_ALL = "Tümünü değiştir"
-ADD_TERM = "Sözlüğe ekle"
-TERM_HINT = "Doğru yazımı sonraki dökümlerde kullanır. Bu projenin dökümü değişmez. Aynı kaydı yeniden döküme sokmak için --force gerekir."
-CAPTION_NOTE = "Metin düzeltmesi dökümü yeniden çalıştırmaz. Elle düzeltilen altyazılarda kelime vurgusu kapanır. Anlam otomatik kısaltılmaz."
-MANUAL = "Elle düzeltilmiş altyazı"
-AUTOMATIC = "Otomatik altyazı"
+ADD_TERM = "Doğru yazımı hatırla"
+TERM_HINT = (
+    "Bu yazım sonraki videolarda kullanılır. Bu projedeki metin değişmez. "
+    "Bu projeye de uygulamak için Adaylar ekranındaki “Yeniden yazıya dök”ü "
+    "kullanın."
+)
+CAPTION_NOTE = "Elle düzelttiğiniz altyazıda kelime kelime vurgu kapanır."
+MANUAL = "Elle düzeltildi"
+AUTOMATIC = "Otomatik"
 SELECT_CUE = "Önce bir altyazı satırı seçin."
-MODE = "Kadraj modu"
-FIT = "Sığdır (fit)"
-CROP = "Sabit 9:16 kırpma"
-FRAMING_NOTE = "Kaynak karesinde 9:16 dikdörtgeni sürükleyin, tekerlekle büyütüp küçültün. Logo veya konuğu korumak için “Korunan bölge çiz” seçiliyken üzerine dikdörtgen çizin. Kırpma korunan bir bölgeyi keserse klip otomatik olarak sığdırılır. Kadraj değişikliği dökümü yeniden çalıştırmaz, onayı düşürür. Sağdaki çizgiler Instagram Reels güvenli alanını ve altyazı konumunu gösterir."
-SOURCE_FRAME = "Kaynak karesi"
-RESULT_FRAME = "9:16 sonuç"
-DRAW_REGION = "Korunan bölge çiz"
-UNDO_REGION = "Son bölgeyi sil"
-CLEAR_REGIONS = "Bölgeleri temizle"
+MODE = "Görüntü"
+FIT = "Tamamını göster"
+CROP = "Kırp (9:16)"
+FRAMING_NOTE = (
+    "① Çerçeveyi sürükleyin, tekerlekle büyütün.\n"
+    "② Logo veya konuğu korumak için “Korunan alan çiz”i seçip üzerine çizin.\n"
+    "③ Kırpma korunan alanı keserse otomatik olarak “Tamamını göster”e geçilir.\n"
+    "Sağdaki çizgiler Reels güvenli alanını ve altyazı konumunu gösterir."
+)
+SOURCE_FRAME = "Orijinal"
+RESULT_FRAME = "Sonuç (9:16)"
+DRAW_REGION = "Korunan alan çiz"
+UNDO_REGION = "Sonuncuyu sil"
+CLEAR_REGIONS = "Tümünü temizle"
 SAVE_FRAME = "Kadrajı kaydet"
-REGIONS = "Korunan bölge: {}"
-NO_STILL = "Kaynak karesi okunamadı; şematik önizleme gösteriliyor."
-FALLBACK_PREVIEW = "Kırpma korunan bölgeyi kesiyor → sığdır (fit)"
-LOWER_THIRD = "alt bant"
-EDIT_ERROR = "Düzeltme görünümü açılamadı"
+REGIONS = "{} korunan alan"
+NO_STILL = "Videodan kare alınamadı; yaklaşık görünüm gösteriliyor."
+FALLBACK_PREVIEW = "Korunan alan kesiliyor → Tamamını göster kullanılacak"
+LOWER_THIRD = "isim bandı"
+EDIT_ERROR = "Düzenleme ekranı açılamadı"
 EXPORT_TITLE = "Dışa aktar"
-TEMPLATE = "Altyazı şablonu"
-TEMPLATE_NOTE = "Şablonu değiştirmek onayı düşürür; ardından yeniden Onayla gerekir."
-TEMPLATE_CHANGED = "Şablon değişti. Onayla ile tam provayı yeniden onaylayın."
-TARGET = "Kaydedilecek dosya:  {}"
-TARGET_TAKEN = "{} zaten var. Üzerine yazılmaz; {} olarak kaydedilecek."
-EXPORT_NEEDS_APPROVAL = "Dışa aktarmadan önce Onayla ile güncel revizyonu onaylayın."
+TEMPLATE = "Altyazı stili"
+TEMPLATE_NOTE = "Stili değiştirirseniz klibi yeniden onaylamanız gerekir."
+TEMPLATE_CHANGED = "Stil değişti. Yeniden onaylayın."
+TARGET = "Kaydedilecek yer:  {}"
+TARGET_TAKEN = "{} zaten var; {} adıyla kaydedilecek."
+EXPORT_NEEDS_APPROVAL = "Dışa aktarmadan önce klibi onaylayın."

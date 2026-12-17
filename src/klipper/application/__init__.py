@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from klipper import captions, render, store
 from klipper.domain import SHA256, Export, Project
+from klipper.errors import KlipperError
 from klipper.media import MediaError
 from klipper.selection import validate_clip_duration
 
@@ -65,7 +66,7 @@ def proof(
         )
         current = store.open_project(folder)
         if current != project:
-            raise ValueError("Project changed while rendering.")
+            raise KlipperError("render_conflict")
         if not quick:
             if current.edit and current.edit.approved_revision is not None:
                 current.edit.approved_revision = None
@@ -96,15 +97,15 @@ def proof_current(folder: Path) -> bool:
 def _verified(folder: Path, project: Project) -> tuple[Proof, Recipe]:
     manifest = _manifest(folder)
     if not manifest.is_file():
-        raise ValueError("Render a full proof first.")
+        raise KlipperError("proof_missing")
     artifact = Proof.model_validate_json(manifest.read_bytes())
     if artifact.quick or artifact.revision != project.revision:
-        raise ValueError("A full proof of the current revision is required.")
+        raise KlipperError("proof_outdated")
     recipe = prepare(folder, project)
     if artifact.render_key != recipe.render_key:
-        raise ValueError("Render recipe changed. Render a new full proof.")
+        raise KlipperError("recipe_changed")
     if digest(artifact.path) != artifact.sha256:
-        raise ValueError("Full proof SHA-256 mismatch.")
+        raise KlipperError("proof_corrupt", "Full proof SHA-256 mismatch.")
     return artifact, recipe
 
 
@@ -121,7 +122,7 @@ def approve(
         project = store.open_project(folder)
         ensure_current(project, candidate, None)
         if project.revision != revision or project.edit is None:
-            raise ValueError("Only the current edit revision may be approved.")
+            raise KlipperError("approve_revision")
         artifact, _ = _verified(folder, project)
         artifact.approved_at = datetime.now(UTC)
         artifact.approval = mode
@@ -211,10 +212,10 @@ def export(
         if edit is not None:
             validate_clip_duration(edit.range)
         if edit is None or edit.approved_revision != project.revision:
-            raise ValueError("Approve the current revision first.")
+            raise KlipperError("approval_required")
         artifact, recipe = _verified(folder, project)
         if artifact.approved_at is None:
-            raise ValueError("Approve the full proof first.")
+            raise KlipperError("approval_required")
         directory = _directory(folder, project, output_dir)
         directory.mkdir(parents=True, exist_ok=True)
         stem = _stem(project)
@@ -222,7 +223,7 @@ def export(
             copy = Path(staging) / "proof.mp4"
             shutil.copyfile(artifact.path, copy)
             if digest(copy) != artifact.sha256:
-                raise ValueError("Copied proof SHA-256 mismatch.")
+                raise KlipperError("proof_corrupt", "Copied proof SHA-256 mismatch.")
             video = _reserve(directory, stem, cleanup)
             record = Export(
                 edit_revision=project.revision,

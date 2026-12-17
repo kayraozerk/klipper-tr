@@ -22,12 +22,13 @@ from klipper.domain import (
     UIState,
     Word,
 )
+from klipper.errors import KlipperError
 from klipper.media import probe
 from klipper.selection import MAX_CLIP_MS, MIN_CLIP_MS, validate_clip_duration
 
 from . import framing as framing_
 from .recipe import _track
-from .session import STALE, _candidate, _save_edit, candidate_edit
+from .session import _candidate, _save_edit, candidate_edit
 
 Snap = Literal["word", "sentence", "free"]
 # Clip length limits shared with selection: 15–90 s preferred, 180 s at most.
@@ -155,7 +156,7 @@ def _transcript(folder: Path) -> Transcript:
     transcript = store.load_transcript(folder)
     if transcript is None:
         raise ValueError(
-            "Döküm bulunamadı. Önce klipper transcribe komutunu çalıştırın."
+            "Konuşma metni bulunamadı. Önce klipper transcribe komutunu çalıştırın."
         )
     return transcript
 
@@ -238,7 +239,7 @@ def shift_start(words: Sequence[Word], start_ms: int, delta: int) -> int:
     """Move a start boundary by whole words, snapping a free cut first."""
     starts = [word.range.start_ms for word in words]
     if not starts:
-        raise ValueError("Dökümde kelime yok.")
+        raise ValueError("Konuşma metninde kelime yok.")
     index = bisect_left(starts, start_ms)
     if index < len(starts) and starts[index] == start_ms:
         target = index + delta
@@ -251,7 +252,7 @@ def shift_end(words: Sequence[Word], end_ms: int, delta: int) -> int:
     """Move an end boundary by whole words, snapping a free cut first."""
     ends = [word.range.end_ms for word in words]
     if not ends:
-        raise ValueError("Dökümde kelime yok.")
+        raise ValueError("Konuşma metninde kelime yok.")
     index = bisect_right(ends, end_ms) - 1
     if index >= 0 and ends[index] == end_ms:
         target = index + delta
@@ -269,7 +270,7 @@ def snap(transcript: Transcript, ms: int, mode: Snap, side: str) -> int:
         for item in (transcript.words if mode == "word" else transcript.sentences)
     ]
     if not spans:
-        raise ValueError("Dökümde kelime yok.")
+        raise ValueError("Konuşma metninde kelime yok.")
     if side == "start":
         for span in spans:
             if span.start_ms <= ms < span.end_ms:
@@ -587,7 +588,7 @@ def apply(
         raise ValueError(CROP_ONLY)
     before = store.open_project(folder)
     if expected_revision is not None and before.revision != expected_revision:
-        raise ValueError(STALE)
+        raise KlipperError("project_stale")
     transcript = _transcript(folder)
     candidate = _target(before, reference)
     project = before.model_copy(deep=True)

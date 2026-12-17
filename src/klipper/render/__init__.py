@@ -82,7 +82,9 @@ def cut(
 def _stream(indices: tuple[int, ...], index: int, kind: str) -> int:
     if type(index) is not int or not 0 <= index < len(indices):
         raise MediaError(
-            f"Invalid {kind} track {index}. Choose 0 through {len(indices) - 1}."
+            f"Invalid {kind} track {index}. Choose 0 through {len(indices) - 1}.",
+            code="invalid_track",
+            track=index,
         )
     return indices[index]
 
@@ -93,7 +95,9 @@ def render(spec: RenderSpec, output: str | Path) -> Path:
     info = probe(spec.source)
     if spec.range.end_ms > info.duration_ms:
         raise MediaError(
-            f"The end time exceeds the source duration ({info.duration_ms} ms)."
+            f"The end time exceeds the source duration ({info.duration_ms} ms).",
+            code="end_beyond_source",
+            seconds=f"{info.duration_ms / 1000:g}",
         )
     if not info.audio_stream_indices:
         raise MissingAudioError(f"'{spec.source}' has no audio stream.")
@@ -111,7 +115,9 @@ def render(spec: RenderSpec, output: str | Path) -> Path:
         temporary.chmod(0o644)
         return _publish(temporary, output)
     except OSError as exc:
-        raise MediaError(f"Could not save cut to '{output}': {exc}") from exc
+        raise MediaError(
+            f"Could not save cut to '{output}': {exc}", code="save_failed", path=output
+        ) from exc
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)

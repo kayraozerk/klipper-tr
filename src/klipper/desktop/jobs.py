@@ -8,6 +8,8 @@ import sys
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from klipper.cli.failure import EVENTS
+
 # Cancel: SIGINT to the group, SIGKILL to what is left after the grace period.
 GRACE_MS = 1500
 
@@ -58,6 +60,8 @@ class Job(QObject):
         self.running = False
         self.cancelled = False
         self.error = ""
+        # The CLI's coded failure: {"error": code, "message", "params", "detail"}.
+        self.failure: dict | None = None
 
     def start(self, args: list[str]) -> None:
         """Invoke the installed interpreter directly in its own session."""
@@ -68,6 +72,7 @@ class Job(QObject):
         self.running = True
         self.cancelled = False
         self.error = ""
+        self.failure = None
         self.buffers = [b"", b""]
         try:
             self.process = subprocess.Popen(
@@ -75,7 +80,7 @@ class Job(QObject):
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                env={**os.environ, "PYTHONUNBUFFERED": "1"},
+                env={**os.environ, "PYTHONUNBUFFERED": "1", EVENTS: "1"},
                 start_new_session=True,
             )
         except OSError as error:
@@ -172,6 +177,17 @@ class Job(QObject):
             text = raw.decode("utf-8", "replace").rstrip("\r")
             if not text:
                 continue
+            if channel and text.startswith('{"error"'):
+                try:
+                    failure = json.loads(text)
+                except ValueError:
+                    pass
+                else:
+                    self.failure = failure
+                    self.error = str(failure.get("message", ""))
+                    if detail := failure.get("detail"):
+                        self.line.emit(detail)
+                    continue
             if channel:
                 self.error = text
             elif text.startswith("{"):
