@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Klipper selection gold list (schema_version 1)",
+  "description": "Hand-marked main arguments of one transcript. Sentence ids refer to the sentences of the sibling transcript.json; times are derived from them.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "record_id",
+    "expects_arguments",
+    "arguments"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "record_id": {
+      "type": "string"
+    },
+    "expects_arguments": {
+      "type": "boolean",
+      "description": "false for argument-free recordings (vlog, music): any clip counts as an error."
+    },
+    "annotator": {
+      "type": "string"
+    },
+    "arguments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "kind",
+          "importance",
+          "first_sentence",
+          "last_sentence",
+          "key_sentences"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "argument",
+              "story"
+            ]
+          },
+          "importance": {
+            "enum": [
+              1,
+              2,
+              3
+            ],
+            "description": "3 central, 2 supporting, 1 minor."
+          },
+          "first_sentence": {
+            "type": "string",
+            "pattern": "^s[0-9]+$"
+          },
+          "last_sentence": {
+            "type": "string",
+            "pattern": "^s[0-9]+$"
+          },
+          "key_sentences": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "pattern": "^s[0-9]+$"
+            }
+          },
+          "key_quotes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "agreement": {
+            "enum": [
+              "confirmed",
+              "single"
+            ],
+            "description": "confirmed: two independent readers marked it; single: one reader (default)."
+          }
+        }
+      }
+    }
+  }
+}

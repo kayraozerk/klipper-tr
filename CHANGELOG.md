@@ -17,6 +17,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Argument metadata (title from the speaker's own key sentence, key sentence, confidence, kind, selector path, the reason for a long clip) and below-threshold or over-limit candidates are stored in a versioned `.klipper/cache/selection.json`; `project.json` keeps the v1 shape, so Klipper 1.0 still opens it.
 - Render budget: when the estimated render time of the remaining clips exceeds 10 minutes, `auto` asks in a terminal and needs `--yes` when unattended (JSON event `code: render_budget`). The `auto` summary and JSON progress report planned, reused, new and failed clips.
 - A hand-corrected edit is parked in `.klipper/cache/edits/` when another candidate takes the single edit slot and comes back when that candidate is opened again.
+- `eval/`: gold list schema, example manifest and README for the selection evaluation set. The data (transcripts and gold lists of seven Turkish recordings) is kept outside the repository.
+- `scripts/eval_selection.py` scores any clip selector against the gold lists in `--data`/`KLIPPER_EVAL_DATA` (precision, importance-weighted coverage, truncated and repeated clip rates, clips on argument-free records), for all arguments and for the two-reader confirmed subset, and measures the v1.0 selector as the baseline.
 
 ### Changed
 
