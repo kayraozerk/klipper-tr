@@ -674,8 +674,9 @@ def _auto(args: argparse.Namespace) -> int:
             project = session.select_edit(folder, candidate, expected_edit=job.edit)
             done = job.done
             if done is not None and not _reusable(folder, project, done):
-                # Same source, different render: encode the current edit.
-                done = None
+                # The output changed after planning. Rendering it now would
+                # bypass the render-budget confirmation, so stop this clip.
+                raise ValueError(OUTPUT_CHANGED)
             if done is not None:
                 reused += 1
                 _report(
@@ -731,6 +732,12 @@ SOURCE_CHANGED = (
 )
 
 
+OUTPUT_CHANGED = (
+    "Önceki çıktı planlamadan sonra değişti. Render onaysız başlatılmadı; "
+    "komutu yeniden çalıştırın."
+)
+
+
 def _reusable(folder: Path, project: Project, path: Path) -> bool:
     """Check an earlier output against the source and edit as they are now.
 
@@ -748,6 +755,11 @@ def _reusable(folder: Path, project: Project, path: Path) -> bool:
     except (OSError, ValueError):
         return False
     key = application.recipe.prepare(folder, project, verify_source=False).render_key
+    # Check the source again: it may have changed while the key was computed.
+    if application.recipe.digest(folder / project.source.path) != (
+        project.source_sha256
+    ):
+        raise ValueError(SOURCE_CHANGED)
     return (
         isinstance(receipt, dict)
         and receipt.get("source_sha256") == project.source_sha256

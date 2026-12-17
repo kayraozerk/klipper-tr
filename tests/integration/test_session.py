@@ -1017,7 +1017,7 @@ def test_resume_does_not_reuse_outputs_after_the_source_changes(
     assert {p.name: p.read_bytes() for p in folder.parent.glob("c*.*")} == before
 
 
-def test_resume_renders_again_when_the_receipt_key_no_longer_matches(
+def test_resume_stops_a_clip_whose_receipt_changed_after_planning(
     recording: Path,
     mock_model: list[Token],
     tmp_path: Path,
@@ -1050,5 +1050,49 @@ def test_resume_renders_again_when_the_receipt_key_no_longer_matches(
         return jobs
 
     monkeypatch.setattr(cli_session, "_plan_exports", tamper_after_planning)
-    assert run_cli(*args) == 0
-    assert "3 klip: 1 yeni, 2 önceden vardı" in capsys.readouterr().out
+    proofs: list[object] = []
+    real_proof = application.proof
+    monkeypatch.setattr(
+        application, "proof", lambda *a, **k: proofs.append(a) or real_proof(*a, **k)
+    )
+    # The changed clip was not in the confirmed budget: it must not render.
+    assert run_cli(*args) == 1
+    captured = capsys.readouterr()
+    assert "3 klip: 0 yeni, 2 önceden vardı, 1 başarısız" in captured.out
+    assert cli_session.OUTPUT_CHANGED in captured.err
+    assert proofs == []
+
+
+def test_reusable_rechecks_the_source_after_computing_the_key(
+    recording: Path,
+    mock_model: list[Token],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    run_cli: Callable[..., int],
+) -> None:
+    from klipper.cli import session as cli_session
+
+    mock_model[:] = _argument_words(("uyku", "beslenme", "spor"))
+    monkeypatch.setattr(
+        application.render,
+        "render",
+        lambda spec, target: target.write_bytes(b"proof") and target,
+    )
+    source = tmp_path / "kaynak.mp4"
+    shutil.copyfile(recording, source)
+    out = tmp_path / "out"
+    assert run_cli("auto", str(source), "--out", str(out), "--model", "m", "--yes") == 0
+    folder = out / source.stem / ".klipper"
+    project = store.open_project(folder)
+    done = folder.parent / "c1.mp4"
+    prepare = application.recipe.prepare
+
+    def change_while_keying(*a, **k):
+        result = prepare(*a, **k)
+        with (folder / project.source.path).open("ab") as stream:
+            stream.write(b"changed")
+        return result
+
+    monkeypatch.setattr(application.recipe, "prepare", change_while_keying)
+    with pytest.raises(ValueError, match="SHA-256"):
+        cli_session._reusable(folder, project, done)
