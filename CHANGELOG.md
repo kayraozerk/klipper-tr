@@ -11,6 +11,13 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Desktop v1.1 interface (package 15): tabs are **Ana Menü · Adaylar · Düzenle · Klipler**; project tabs are hidden until a project is open. The CLI forms moved from the tab bar to **⋯ › Gelişmiş komutlar** (⌘⇧G) with a "copy terminal command" button; CLI names and flags appear only there. New **⚙ Ayarlar** (⌘,) for the output folder, the default clip limit (Otomatik by default), the default sensitivity and the permission default.
+- Ana Menü "Hazırla" panel after choosing a video: **En fazla [Otomatik | N] klip** with "fewer when fewer ideas are found", sensitivity (Seçici/Dengeli/Cömert, shown when the CLI offers `--sensitivity`), the range for both flows, permissions, and a visible, changeable output folder with "Finder'da göster". The panel's call parses to the same arguments as the Gelişmiş form and the terminal (parity tests). A `render_budget` event opens a confirmation and re-runs with `--yes`. The deep-analysis switch is hidden until package 17 adds the CLI option.
+- Staged progress with a remaining-time estimate (phase · count · "~3 dk kaldı") and a phase checklist during automatic runs; the log is folded under "Ayrıntılar ▸" and opens on failure. The environment line became a "Sistem hazır ✓ / Sistemde N sorun var ›" badge.
+- Candidate rows show "Ana fikir" (the selection cache title when present, else the first sentence) and a plain-language "Neden bu aday?" panel (strength dots, reasons without score lines, warnings).
+- Coded Turkish error catalogue (`klipper.errors`): every user-facing error carries a stable code, the CLI prints the catalogue text, and with `KLIPPER_ERROR_EVENTS=1` (set by the desktop) the last stderr line is `{"error": code, "message", "params", "detail"}`. The desktop decides on codes (stale project, render budget…) instead of matching English substrings. Package 16's lock and "already running" messages are part of the catalogue.
+- Opt-in render acceptance test (`pytest -m render`): a dense-speech 180 s clip exports 1080×1920 MP4 + SRT with at most two caption lines and renders within 3.5× the 60 s time (M2 Air: 21.7 s vs 8.1 s).
+- `klipper auto --section START-END`, the same range option as `init`; `auto` JSON progress events carry a `stage` (`project`, `transcribe`, `suggest`, `render`).
 - Desktop single instance: a second `klipper gui` launch opens no new window; it restores and raises the first one (advisory lock per user and settings directory plus a local socket). If the first instance cannot be reached, the launch retries the lock and then opens its own window.
 - Clip count is decided per recording: by default (**Otomatik**) every main argument above the threshold becomes a clip; `--max N` on `auto`, `suggest` and `bench` is a hard upper limit only (fewer clips when fewer arguments are found, 0 with a Turkish reason when none). `--max` accepts whole numbers from 1 to 999 in the CLI and desktop.
 - `--sensitivity selective|balanced|generous` (Seçici / Dengeli / Cömert, default balanced) on `auto`, `suggest` and `bench`. Desktop tool forms pick up both options from the CLI; the main menu no longer passes a fixed count.
@@ -26,6 +33,9 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Clip length is 15–90 s by preference and at most 180 s; a clip longer than 90 s is chosen only when the argument's setup and conclusion need it and says why ("Uzun (…)"). Editing, review, proof and export enforce the 180 s ceiling.
 - **Breaking for scripts:** `klipper auto` now defaults to `--no-use-permission`, like the desktop app. Add `--use-permission` to existing scripts that relied on the old default.
 - Resuming `auto` matches exports by candidate ID and the current edit's render key (range, captions, framing). Stale exports count toward the render budget. Active and parked edits stay available for review by ID at every limit.
+
+- Interface copy rewritten from one catalogue (`desktop/strings.py`) after the A report's glossary: video (not kayıt), konuşma metni (not döküm), taslak / tam kalite (not prova), Tamamını göster / Kırp (9:16), düzenleme no. (revision shown only as a tooltip), Ele/Elendi, sentence case and no shortcut in button text. The intro no longer says "en fazla üç".
+- CLI errors that leaked English (proof, approval, recipe, candidate, model, media, store) are now Turkish catalogue texts; argparse value errors are Turkish. Tests check codes instead of English wording.
 
 ### Fixed
 

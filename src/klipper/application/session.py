@@ -14,7 +14,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
-from klipper import render, selection, store
+from klipper import errors, render, selection, store
 from klipper.domain import (
     SCHEMA_VERSION,
     Candidate,
@@ -25,8 +25,8 @@ from klipper.domain import (
     Source,
     UIState,
 )
+from klipper.errors import KlipperError
 from klipper.media import (
-    MediaError,
     MediaInfo,
     MissingAudioError,
     SilentAudioError,
@@ -372,7 +372,7 @@ def _save_edit(folder: Path, before: Project, project: Project) -> Project:
     """Keep the outgoing correction before switching the active edit."""
     with store.file_lock(folder / ".edits.lock"):
         if store.open_project(folder) != before:
-            raise ValueError(STALE)
+            raise KlipperError("project_stale")
         if before.edit and before.edit.candidate_id != project.edit.candidate_id:
             _park(folder, before)
         return store.save_project(folder, project, expected=before)
@@ -384,13 +384,13 @@ def select_edit(
     """Select the current correction for full proof rendering."""
     before = store.open_project(folder)
     if candidate not in before.candidates:
-        raise ValueError(STALE)
+        raise KlipperError("candidate_changed")
     edit = candidate_edit(folder, before, candidate)
     selection.validate_clip_duration(edit.range)
     if expected_edit is not None and edit != expected_edit.model_copy(
         update={"approved_revision": edit.approved_revision}
     ):
-        raise ValueError(STALE)
+        raise KlipperError("project_stale")
     project = before.model_copy(
         update={
             "edit": edit,
@@ -405,19 +405,15 @@ def select_edit(
 def _candidate(project: Project, reference: str | None) -> Candidate:
     if reference is None:
         if project.ui_state is None:
-            raise ValueError(
-                "Choose a candidate first. Run klipper suggest to list candidates."
-            )
+            raise KlipperError("candidate_required")
         reference = project.ui_state.candidate_id
     for number, candidate in enumerate(project.candidates, 1):
         if reference in (candidate.id, str(number)):
             return candidate
-    raise ValueError(
-        f"Unknown candidate: {reference}. Run klipper suggest to list candidates."
-    )
+    raise KlipperError("candidate_unknown", reference=reference)
 
 
-STALE = "Proje başka yerde değişti, yeniden yükleyin."
+STALE = errors.message("project_stale")
 
 
 def ensure_current(
@@ -425,14 +421,14 @@ def ensure_current(
 ) -> None:
     """Reject a command aimed at a candidate or revision no longer on disk."""
     if revision is not None and project.revision != revision:
-        raise ValueError(STALE)
+        raise KlipperError("project_stale")
     if reference is not None:
         try:
             candidate = _candidate(project, reference)
         except ValueError as exc:
-            raise ValueError(STALE) from exc
+            raise KlipperError("project_stale") from exc
         if project.edit is None or project.edit.candidate_id != candidate.id:
-            raise ValueError(STALE)
+            raise KlipperError("project_stale")
 
 
 @dataclass(frozen=True)
@@ -461,7 +457,7 @@ def review(
     """Render a context clip and persist its selected source position."""
     before = store.open_project(folder)
     if expected_revision is not None and before.revision != expected_revision:
-        raise ValueError(STALE)
+        raise KlipperError("project_stale")
     candidate = _candidate(before, reference)
     state = before.ui_state
     if state is not None and state.candidate_id != candidate.id:
@@ -475,7 +471,7 @@ def review(
     if include_question:
         transcript = store.load_transcript(folder)
         if transcript is None:
-            raise ValueError("Transcribe the project before including a question.")
+            raise KlipperError("question_transcript")
         interval = selection.range_with_question(
             candidate, transcript, before.annotations
         )
@@ -496,7 +492,7 @@ def review(
         if not context.start_ms <= position_ms < context.end_ms:
             position_ms = interval.start_ms
     elif not context.start_ms <= position_ms < context.end_ms:
-        raise ValueError("Resume position must be inside the context preview.")
+        raise KlipperError("position_outside")
 
     project = before.model_copy(update={"edit": edit})
     project.ui_state = UIState(
@@ -513,9 +509,9 @@ def review(
         return Review(video, candidate, interval, context, position_ms, saved.revision)
     info = probe(video)
     if source.audio_index is None:
-        raise MediaError("The project has no selected audio stream.")
+        raise KlipperError("audio_required")
     if digest(video) != before.source_sha256:
-        raise ValueError("Source SHA-256 mismatch.")
+        raise KlipperError("source_changed", "Source SHA-256 mismatch.")
     previews = folder / "cache" / "reviews"
     previews.mkdir(parents=True, exist_ok=True)
     path = render.cut(

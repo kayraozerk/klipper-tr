@@ -13,17 +13,25 @@ from ._tools import MediaError, find_tool, run_tool
 class MediaFileNotFoundError(MediaError):
     """The requested local media file does not exist."""
 
+    code = "file_missing"
+
 
 class InvalidMediaError(MediaError):
     """The file could not be read as a video."""
+
+    code = "invalid_video"
 
 
 class MissingAudioError(MediaError):
     """The video has no audio stream."""
 
+    code = "no_audio"
+
 
 class SilentAudioError(MissingAudioError):
     """The video's audio streams contain no audible signal."""
+
+    code = "silent_audio"
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +202,8 @@ def probe(path: str | Path) -> MediaInfo:
     path = Path(path).absolute()
     if not path.exists():
         raise MediaFileNotFoundError(
-            f"Video file not found: '{path}'. Check the path and try again."
+            f"Video file not found: '{path}'. Check the path and try again.",
+            path=path,
         )
     if not path.is_file():
         raise InvalidMediaError(f"'{path}' is not a regular video file.")

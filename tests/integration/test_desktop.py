@@ -318,7 +318,7 @@ session.MLXWhisper = asr.MLXWhisper = Adapter
 
 def wait_job(qtbot: QtBot, window: Window) -> None:
     qtbot.waitUntil(lambda: not window.job.running, timeout=60000)
-    assert window.state.text() == tr.DONE, window.log.toPlainText()
+    assert window.last_code == 0, window.log.toPlainText()
 
 
 def test_auto_and_navigation(
@@ -461,12 +461,14 @@ def test_tools_error_and_retry(
     window.tools.combo.setCurrentIndex(window.tools.combo.findData("suggest"))
     window.tools.submit()
     qtbot.waitUntil(lambda: not window.job.running)
-    assert "Döküm bulunamadı" in window.log.toPlainText()
+    assert "Konuşma metni yok" in window.log.toPlainText()
+    assert window.job.failure["error"] == "transcript_missing"
+    assert window.log.isVisible()
     assert window.retry.isEnabled()
     window.retry.click()
     qtbot.waitUntil(lambda: not window.job.running)
     assert window.job.args.count("--json-progress") == 1
-    assert "Döküm bulunamadı" in window.state.text()
+    assert "Konuşma metni yok" in window.state.text()
 
 
 def test_editor_corrections_and_export(
@@ -544,7 +546,7 @@ def test_editor_corrections_and_export(
     assert editor.table.item(0, 2).text().startswith("⚠ hız")  # 16 chars in 0.78 s
     assert Path("asr-calls").read_text() == calls
     assert (folder / "transcript.json").read_bytes() == transcript
-    assert "LUFS" in editor.format.text()
+    assert "LUFS" in editor.format.toolTip()
 
     # Saving unchanged text is not counted and keeps the revision.
     revision = editor.state.project.revision
@@ -788,3 +790,226 @@ def test_home_auto_passes_no_fixed_limit(qtbot: QtBot, tmp_path: Path) -> None:
     assert argv[0] == "auto" and "--max" not in argv
     assert "--no-use-permission" in argv
     assert "üç" not in tr.INTRO
+
+
+# --- v1.1 interface: navigation, Ana Menü parity, settings, progress ---------
+
+
+def fill(form: Form, argv: list[str]) -> None:
+    """Enter an argv into a generated form the way a person would."""
+    _, *tokens = argv
+    for action in form.actions:
+        field = form.fields[action.dest]
+        if action.option_strings:
+            flag = next((opt for opt in action.option_strings if opt in tokens), None)
+            if not flag:
+                continue
+            if isinstance(field, QCheckBox):
+                field.setChecked(not flag.startswith("--no-"))
+                continue
+            value = tokens[tokens.index(flag) + 1]
+        else:
+            if not tokens:
+                continue
+            value = tokens.pop(0)
+        if isinstance(field, QComboBox):
+            field.setCurrentIndex(field.findData(value))
+        else:
+            field.setText(value)
+
+
+def test_projectless_start_hides_project_tabs(window: Window) -> None:
+    assert window.nav[window.home].text() == "Ana Menü"
+    assert window.nav[window.home].isVisible()
+    for page in (window.review, window.editor, window.results):
+        assert not window.nav[page].isVisible()
+    assert [tab.text() for tab in window.nav.values()] == [
+        "Ana Menü",
+        "Adaylar",
+        "Düzenle",
+        "Klipler",
+    ]
+    assert window.windowTitle() == tr.TITLE
+    # Gelişmiş lives in the ⋯ menu, not in the tab bar.
+    assert window.more.menu().actions()[0].text() == tr.TOOLS_MENU
+    window.advanced.trigger()
+    assert window.pages.currentWidget() is window.tools
+    assert not any(tab.isChecked() for tab in window.nav.values())
+    assert not window.log.isVisible()
+    assert window.home.stack.currentIndex() == 0
+    assert "en fazla üç" not in tr.INTRO.casefold()
+
+
+def test_home_advanced_and_cli_agree(
+    qtbot: QtBot, window: Window, recording: Path, local_adapter: None, tmp_path: Path
+) -> None:
+    """Equal input on the three surfaces gives equal candidates and settings."""
+    import subprocess
+    import sys
+
+    home = window.home
+    window.choose(recording)
+    assert home.stack.currentIndex() == 1
+    home.section.setText("0:00-1:05")
+    home.use.setChecked(True)
+    home.explicit_output = tmp_path / "a"
+    if "sensitivity" in home.options:
+        home.limit.setValue(4)
+        home.sensitivity.setCurrentIndex(home.sensitivity.findData("generous"))
+    parser = build_parser()
+    for automatic, name in ((True, "auto"), (False, "init")):
+        argv = home.arguments(automatic)
+        form = window.tools.forms[name]
+        fill(form, argv)
+        assert parser.parse_args(form.arguments()) == parser.parse_args(argv)
+    argv = home.arguments(True)
+    home.auto.click()
+    wait_job(qtbot, window)
+    folder = window.review.folder
+    mine = store.open_project(folder)
+    assert folder.parent == tmp_path / "a" / recording.stem
+    assert mine.candidates
+    other = [*argv]
+    other[other.index("--out") + 1] = str(tmp_path / "b")
+    subprocess.run(
+        [sys.executable, "-m", "klipper", *other], check=True, capture_output=True
+    )
+    theirs = store.open_project(tmp_path / "b" / recording.stem / ".klipper")
+    assert [c.range for c in theirs.candidates] == [c.range for c in mine.candidates]
+    assert [c.sentence_ids for c in theirs.candidates] == [
+        c.sentence_ids for c in mine.candidates
+    ]
+    assert theirs.permission == mine.permission and mine.permission.use
+    assert theirs.source.section == mine.source.section
+    assert mine.source.section.end_ms == 65000
+    # Candidate IDs are stable: the terminal's suggest on the same project keeps them.
+    subprocess.run(
+        [sys.executable, "-m", "klipper", "suggest", str(folder)],
+        check=True,
+        capture_output=True,
+    )
+    assert [c.id for c in store.open_project(folder).candidates] == [
+        c.id for c in mine.candidates
+    ]
+
+
+def test_output_priority_matches_cli(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from klipper.application.layout import output_root
+    from klipper.desktop import preferences as prefs
+
+    settings = QSettings(str(tmp_path / "p.ini"), QSettings.Format.IniFormat)
+    parser = build_parser()
+
+    def cli_root(explicit: Path | None = None) -> Path:
+        argv = ["auto", "v.mp4", *prefs.out_args(settings, explicit)]
+        return output_root(parser.parse_args(argv).out)
+
+    monkeypatch.delenv("KLIPPER_OUTPUT_DIR", raising=False)
+    assert prefs.output(settings) == (output_root(), "default")
+    assert prefs.out_args(settings) == [] and cli_root() == output_root()
+    settings.setValue(prefs.OUTPUT, str(tmp_path / "saved"))
+    assert prefs.output(settings) == (tmp_path / "saved", "saved")
+    assert cli_root() == tmp_path / "saved"
+    monkeypatch.setenv("KLIPPER_OUTPUT_DIR", str(tmp_path / "env"))
+    assert prefs.output(settings) == (tmp_path / "env", "environment")
+    assert cli_root() == tmp_path / "env"
+    assert prefs.output(settings, tmp_path / "mine") == (tmp_path / "mine", "explicit")
+    assert cli_root(tmp_path / "mine") == tmp_path / "mine"
+
+
+def test_settings_set_new_run_defaults(
+    qtbot: QtBot, window: Window, recording: Path, tmp_path: Path
+) -> None:
+    from klipper.desktop import preferences as prefs
+    from klipper.desktop.settings import Settings
+
+    dialog = Settings(window.settings, window)
+    qtbot.addWidget(dialog)
+    assert dialog.limit.text() == tr.LIMIT_AUTO  # Kayra: automatic by default
+    assert not dialog.permission.isChecked()
+    assert prefs.deep_analysis(window.settings)  # Kayra: deep analysis on
+    assert not dialog.deep.isVisible()  # wired in package 17
+    dialog.limit.setValue(3)
+    dialog.sensitivity.setCurrentIndex(dialog.sensitivity.findData("selective"))
+    dialog.permission.setChecked(True)
+    dialog.chosen = tmp_path / "klipler"
+    dialog.save()
+    assert prefs.limit(window.settings) == 3
+    assert prefs.saved_output(window.settings) == tmp_path / "klipler"
+    window.choose(recording)
+    home = window.home
+    assert home.limit.value() == 3 and home.use.isChecked()
+    assert home.note.text() == tr.LIMIT_NOTE.format(count=3)
+    # KLIPPER_OUTPUT_DIR (set by the fixture) outranks the saved folder.
+    assert "--out" not in home.arguments(True)
+    assert home.output.text().endswith(recording.stem)
+    home.limit.setValue(0)
+    assert home.limit.text() == tr.LIMIT_AUTO
+    assert home.note.text() == tr.LIMIT_NOTE_AUTO
+    assert "--max" not in home.arguments(True)
+
+
+def test_render_budget_asks_then_retries_with_yes(
+    window: Window, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A render_budget event leads to a dialog, then the same call plus --yes."""
+    launched = []
+    monkeypatch.setattr(window, "launch", launched.append)
+    answers = iter([True, False])
+    asked = []
+
+    def ask(message: str) -> bool:
+        asked.append(message)
+        return next(answers)
+
+    monkeypatch.setattr(window, "ask_budget", ask)
+    window.job.args = ["auto", "v.mp4", "--json-progress"]
+    for _ in range(2):  # first answer: Hazırla, second: Vazgeç
+        window.data, window.paths, window.queue = {}, [], []
+        window.budget = None
+        window.event_data(
+            {"message": "…", "code": "render_budget", "estimate_s": 900, "clips": 40}
+        )
+        window.finished(1)
+    assert launched == [["auto", "v.mp4", "--json-progress", "--yes"]]
+    assert "40 klip" in asked[0] and "15 dk" in asked[0]
+    assert len(launched) == 1
+    assert window.state.text() == tr.BUDGET_SKIPPED
+
+
+def test_progress_names_the_phase_and_time_left(
+    window: Window, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from klipper.desktop import window as module
+
+    clock = iter([100.0, 130.0, 160.0])
+    monkeypatch.setattr(module.time, "monotonic", lambda: next(clock))
+    window.job.args = ["auto", "v.mp4"]
+    first = window.stage_text({"stage": "transcribe", "completed": 1, "total": 5})
+    assert first == "Konuşma metne dökülüyor · 1/5 bölüm"
+    second = window.stage_text({"stage": "transcribe", "completed": 2, "total": 5})
+    assert second.endswith("~2 dk kaldı")
+    render = window.stage_text({"stage": "render", "completed": 0, "total": 3})
+    assert render == "Klipler oluşturuluyor · 0/3 klip"
+    assert window.stage_text({"stage": "suggest"}) == "Ana fikirler aranıyor…"
+
+
+def test_reasons_read_as_plain_turkish(tmp_path: Path) -> None:
+    from klipper.desktop.review import ideas, strength, why
+
+    assert why(
+        ["Temiz başlangıç +1", "Konu eşleşmesi +3", "Soru eksik (neden) +0", "x -1"]
+    ) == ["✓  Temiz başlangıç", "✓  Konu eşleşmesi", "–  x"]
+    assert why(["Güven 0,82", "Anahtar cümle: “a”", "Hikâye veya anekdot"]) == [
+        "✓  Hikâye veya anekdot"
+    ]
+    assert strength(0.82) == "●●●●○" and strength(9) == "●●●●●"
+    cache = tmp_path / "cache" / "selection.json"
+    cache.parent.mkdir()
+    cache.write_text(
+        json.dumps({"version": 1, "candidates": [{"id": "c", "title": "Faiz"}]})
+    )
+    assert ideas(tmp_path) == {"c": "Faiz"}
+    assert ideas(tmp_path / "none") == {}

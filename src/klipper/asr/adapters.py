@@ -12,6 +12,7 @@ from typing import Protocol
 from pydantic import BaseModel, ConfigDict, Field
 
 from klipper.domain import Range
+from klipper.errors import KlipperError
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
 
@@ -73,14 +74,15 @@ def _snapshot(model_id: str) -> tuple[Path, Model]:
         os.getenv("HF_HUB_CACHE", os.getenv("HUGGINGFACE_HUB_CACHE", home / "hub"))
     ).expanduser()
     repo = hub / ("models--" + model_id.replace("/", "--"))
-    hint = (
-        f"Missing or incomplete local model {model_id}. During online setup run "
-        f"`hf download {model_id}` with the same Hub cache, then retry offline."
+    hint = KlipperError(
+        "model_missing",
+        f"Missing or incomplete local model {model_id}.",
+        model=model_id,
     )
     try:
         revision = (repo / "refs/main").read_text().strip()
         if not re.fullmatch("[0-9a-f]{40}", revision):
-            raise ValueError(hint)
+            raise hint
         path = (repo / "snapshots" / revision).absolute()
         weights = path / "weights.safetensors"
         if not weights.exists():
@@ -88,11 +90,11 @@ def _snapshot(model_id: str) -> tuple[Path, Model]:
         hashes = {}
         for file in (path / "config.json", weights):
             if not file.is_file() or not file.stat().st_size:
-                raise ValueError(hint)
+                raise hint
             with file.open("rb") as stream:
                 hashes[file.name] = hashlib.file_digest(stream, "sha256").hexdigest()
     except FileNotFoundError as exc:
-        raise ValueError(hint) from exc
+        raise hint from exc
     return path, Model(model_id, revision, hashes)
 
 
@@ -107,14 +109,12 @@ class MLXWhisper:
         try:
             self.engine_version = version("mlx-whisper")
         except PackageNotFoundError as exc:
-            raise RuntimeError(
-                "Install MLX Whisper on Apple Silicon with `uv sync --group asr`."
-            ) from exc
+            raise KlipperError("asr_missing") from exc
 
     def _local_path(self) -> str:
         """Never pass a missing path to a loader that can fall back to the Hub."""
         if not self.path.is_dir():
-            raise ValueError(f"Restore the local snapshot at {self.path}")
+            raise KlipperError("model_corrupt", f"Missing snapshot {self.path}")
         return str(self.path)
 
     def detect_language(self, wav: Path) -> tuple[str, float]:

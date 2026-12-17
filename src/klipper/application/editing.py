@@ -22,12 +22,13 @@ from klipper.domain import (
     UIState,
     Word,
 )
+from klipper.errors import KlipperError
 from klipper.media import probe
 from klipper.selection import MAX_CLIP_MS, MIN_CLIP_MS, validate_clip_duration
 
 from . import framing as framing_
 from .recipe import _track
-from .session import STALE, _candidate, _save_edit, candidate_edit
+from .session import _candidate, _save_edit, candidate_edit
 
 Snap = Literal["word", "sentence", "free"]
 # Clip length limits shared with selection: 15–90 s preferred, 180 s at most.
@@ -587,7 +588,7 @@ def apply(
         raise ValueError(CROP_ONLY)
     before = store.open_project(folder)
     if expected_revision is not None and before.revision != expected_revision:
-        raise ValueError(STALE)
+        raise KlipperError("project_stale")
     transcript = _transcript(folder)
     candidate = _target(before, reference)
     project = before.model_copy(deep=True)

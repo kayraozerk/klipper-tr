@@ -442,6 +442,7 @@ class Editor(QWidget):
         self.format = label("", "quiet")
         right.addWidget(self.format)
         self.export = button(tr.EXPORT_E, self.export_dialog, "primary")
+        self.export.setToolTip(tr.EXPORT_TIP)
         right.addWidget(self.export)
         right.addWidget(button(tr.BACK_TO_REVIEW, self.back.emit))
         for key, flag, delta in (
@@ -635,19 +636,23 @@ class Editor(QWidget):
                 number, clock(edit.range.start_ms), clock(edit.range.end_ms)
             )
         )
-        self.revision.setText(tr.REVISION.format(project.revision))
+        # The revision is a detail: kept off screen, available as a tooltip.
+        self.revision.setText("")
+        self.badge.setToolTip(tr.REVISION.format(project.revision))
         self.stale = state.approved and not proof_ok(self.folder, project.revision)
         approved = state.approved and not self.stale
         self.badge.setText(
             tr.REPROOF if self.stale else (tr.APPROVED if approved else tr.APPROVAL)
         )
         self.export.setEnabled(approved)
-        self.format.setText(media_format(edit.style_id))
+        self.format.setText(tr.FORMAT)
+        self.format.setToolTip(media_format(edit.style_id))
         self.start_label.setText(tr.START_AT.format(precise(edit.range.start_ms)))
         self.end_label.setText(tr.END_AT.format(precise(edit.range.end_ms)))
         self.duration.setText(
             tr.DURATION.format(
-                state.duration_ms / 1000, "✓" if state.duration_ok else "✗"
+                f"{state.duration_ms / 1000:.1f}".replace(".", ","),
+                "✓" if state.duration_ok else "✗",
             )
         )
         self.warnings.setText(

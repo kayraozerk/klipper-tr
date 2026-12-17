@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 from pydantic import TypeAdapter, ValidationError
 
-from klipper import store
+from klipper import errors, store
 from klipper.domain import Project, Range, Transcript
 from klipper.media import MediaError, find_tool, probe
 from klipper.media._tools import run_tool
@@ -40,13 +40,12 @@ class Cancelled(Exception):
 class TranscriptionBusyError(RuntimeError):
     """Another process is already transcribing this project."""
 
+    code = "transcription_busy"
+
 
 _ASR_LOCK = ".asr.lock"
 _ASR_PUBLISHED = ".asr-published"
-BUSY = (
-    "Bu projede döküm zaten çalışıyor. O iş bitince aynı komutu tekrar "
-    "çalıştırın; tamamlanan bölümler yeniden kullanılır."
-)
+BUSY = errors.message("transcription_busy")
 
 
 def _extract(
@@ -89,11 +88,15 @@ def _extract(
         ],
     )
     if result.returncode:
-        raise MediaError(f"Audio extraction failed: {result.stderr.strip()}")
+        raise MediaError(
+            f"Audio extraction failed: {result.stderr.strip()}", code="audio_extract"
+        )
 
 
 class LanguageMismatchError(ValueError):
     """The selected audio track does not sound Turkish."""
+
+    code = "language_mismatch"
 
 
 LANGUAGE_OFFSETS_MS = (0, 30_000, 60_000)
@@ -306,7 +309,9 @@ def _transcribe(
     project = store.open_project(folder)
     track = project.source.audio_index
     if track is None:
-        raise MediaError("The project has no selected audio stream.")
+        raise MediaError(
+            "The project has no selected audio stream.", code="audio_required"
+        )
     if adapter is None:
         adapter = MLXWhisper()
     if cancelled and cancelled():
@@ -321,7 +326,9 @@ def _transcribe(
             force = False
     if existing is not None and not force and existing.cache_key != key:
         raise store.ImmutableTranscriptError(
-            "Recognition inputs changed. Run klipper transcribe --force to archive and replace the transcript."
+            "Recognition inputs changed. Run klipper transcribe --force to archive "
+            "and replace the transcript.",
+            code="recognition_changed",
         )
     # An earlier override must not silently exempt the next run, even on a cache hit.
     if not allow_language_mismatch:

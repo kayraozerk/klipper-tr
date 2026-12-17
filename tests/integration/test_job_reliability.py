@@ -13,9 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from klipper import asr, store
+from klipper import asr, errors, store
 from klipper.asr.adapters import Model, Token
-from klipper.cli import session as cli_session
 from klipper.domain import Project, Range, Transcript
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
@@ -342,11 +341,10 @@ def test_lock_errors_are_turkish(folder: Path) -> None:
     message = str(error.value)
     assert "Errno" not in message and "başka bir klipper işi" in message.lower()
     raw = BlockingIOError(errno.EAGAIN, "Resource temporarily unavailable")
-    explained = cli_session._explain(raw)
-    assert "Errno" not in explained and "Klipper işi" in explained
-    from klipper.cli import _message
-
-    assert "Resource" not in _message(raw)
+    explained = errors.describe(raw)
+    assert explained.code == "project_busy"
+    assert "Errno" not in explained.message and "Klipper işi" in explained.message
+    assert "Resource" not in explained.message
 
 
 def test_cli_transcribe_reports_running_job(

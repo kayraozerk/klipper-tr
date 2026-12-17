@@ -3,7 +3,6 @@
 import argparse
 import json
 import math
-import sys
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
@@ -14,15 +13,16 @@ from klipper.media.doctor import doctor
 from klipper.render import cut
 
 from . import session
+from .failure import fail
 
 
 def _milliseconds(value: str) -> int:
     try:
         milliseconds = float(value) * 1000
     except ValueError as exc:
-        raise argparse.ArgumentTypeError("expected a time in seconds") from exc
+        raise argparse.ArgumentTypeError("saniye cinsinden bir süre girin") from exc
     if not math.isfinite(milliseconds) or milliseconds < 0:
-        raise argparse.ArgumentTypeError("expected finite, non-negative seconds")
+        raise argparse.ArgumentTypeError("sıfır veya daha büyük bir saniye girin")
     return round(milliseconds)
 
 
@@ -164,15 +164,6 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _message(exc: BaseException) -> str:
-    """Turn a held lock (errno 35 on macOS, 11 on Linux) into a Turkish hint."""
-    if isinstance(exc, BlockingIOError):
-        from klipper.store import busy_message
-
-        return busy_message(exc.filename)
-    return str(exc)
-
-
 def main() -> int:
     """Parse Klipper's arguments and run the selected command."""
     parser = build_parser()
@@ -209,7 +200,7 @@ def main() -> int:
                     expected_revision=args.expect_revision,
                 )
         except (OSError, ValueError, RuntimeError, MediaError) as exc:
-            print(f"klipper {args.command}: {_message(exc)}", file=sys.stderr)
+            fail(args.command, exc)
             return 1
         print(result.model_dump_json())
         return 0
@@ -222,8 +213,8 @@ def main() -> int:
             if args.json_progress:
                 print(json.dumps(asdict(event)), flush=True)
             else:
-                suffix = " (cached)" if event.cached else ""
-                print(f"Core {event.completed}/{event.total}{suffix}", flush=True)
+                suffix = " (önbellekten)" if event.cached else ""
+                print(f"Bölüm {event.completed}/{event.total}{suffix}", flush=True)
 
         try:
             transcribe(
@@ -232,18 +223,16 @@ def main() -> int:
                 force=args.force,
                 allow_language_mismatch=args.allow_language_mismatch,
             )
-        except KeyboardInterrupt:
-            print("Interrupted. Run the same command to resume.", file=sys.stderr)
+        except KeyboardInterrupt as exc:
+            fail(args.command, exc)
             return 130
         except (OSError, ValueError, RuntimeError, MediaError, ImportError) as exc:
-            print(f"Transcription failed: {_message(exc)}", file=sys.stderr)
+            fail(args.command, exc)
             return 1
         return 0
 
     if args.start >= args.end:
-        args.command_parser.error(
-            "--end must be greater than --start at millisecond precision"
-        )
+        args.command_parser.error("--end, --start değerinden büyük olmalı")
     try:
         result = cut(
             args.source,
@@ -252,7 +241,7 @@ def main() -> int:
             audio_index=args.audio_track,
         )
     except MediaError as exc:
-        print(f"klipper cut: {exc}", file=sys.stderr)
+        fail("cut", exc)
         return 1
     print(result)
     return 0
