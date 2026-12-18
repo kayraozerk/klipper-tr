@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- macOS CI uses FFmpeg 7 with libass to avoid a hang in FFmpeg 9.1 when encoding the synthetic mono track as 192 kb/s AAC. Homebrew downloads are cached. Pytest now dumps thread stacks after 120 seconds per test and reports the 30 slowest durations.
+
 ## [1.1.0] - 2026-12-17
 
 ### Known limitations

@@ -12,7 +12,7 @@ jobs:
   checks:
     name: Checks (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.os == 'macos-15' && 15 || 20 }}
     strategy:
       matrix:
         os: [macos-15, ubuntu-latest]
@@ -29,15 +29,28 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg libegl1 libxkbcommon0 libopengl0 libpulse0
+      - name: Cache Homebrew downloads
+        if: runner.os == 'macOS'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/Library/Caches/Homebrew/downloads
+          key: brew-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: |
+            brew-${{ matrix.os }}-${{ runner.arch }}-
       - name: Install FFmpeg with libass on macOS
         if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
-          brew install ffmpeg-full
-          echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+          # FFmpeg 9.1 hangs encoding the mono sample at 192 kb/s AAC in
+          # test_cut_cli_fit_and_sync. Keep the production settings under test.
+          brew install ffmpeg@7
+          echo "$(brew --prefix ffmpeg@7)/bin" >> "$GITHUB_PATH"
       - run: uv sync --locked --all-groups
       - run: uv run --no-sync ruff check
       - run: uv run --no-sync ruff format --check
       - run: uv run --no-sync klipper doctor
-      - run: uv run --no-sync pytest
+      - run: uv run --no-sync pytest -v
         env:
           QT_QPA_PLATFORM: offscreen
