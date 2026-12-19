@@ -17,6 +17,9 @@ def test_output_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(layout, "_CODE_DIRECTORY", checkout)
     monkeypatch.delenv("KLIPPER_OUTPUT_DIR", raising=False)
     assert layout.output_root() == checkout / "çıktılar"
+    assert layout.output_root() / layout.video_name(Path("Şehir Röportajı.mp4")) == (
+        checkout / "çıktılar" / "Şehir Röportajı"
+    )
 
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("KLIPPER_OUTPUT_DIR", "~/environment")
@@ -26,6 +29,13 @@ def test_output_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("KLIPPER_OUTPUT_DIR")
     monkeypatch.setattr(layout, "_CODE_DIRECTORY", tmp_path)
     assert layout.output_root() == tmp_path / "Movies" / "Klipper"
+
+
+def test_usage_guide_describes_checkout_output() -> None:
+    guide = Path(__file__).resolve().parents[2] / "docs" / "kullanim.md"
+    assert "Klipper kod klasöründeki `çıktılar/<video adı>/`" in guide.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_ignore_output_at_checkout_root() -> None:

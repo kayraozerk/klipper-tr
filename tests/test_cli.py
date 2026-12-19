@@ -1,3 +1,4 @@
+import json
 import subprocess
 import sys
 from importlib.metadata import version
@@ -7,6 +8,8 @@ from types import SimpleNamespace
 import pytest
 
 from klipper.cli import main
+from klipper.cli.session import _auto_row, _row
+from klipper.domain import Candidate, Range
 from klipper.media._tools import ffmpeg_capabilities
 
 
@@ -93,8 +96,33 @@ def test_doctor_lists_checks_and_exits_for_missing_libass(
     output = capsys.readouterr()
     assert not output.err
     rows = output.out.splitlines()
-    assert rows[0].split() == ["Check", "Status", "Details", "Solution"]
+    assert rows[0].split() == ["Kontrol", "Durum", "Ayrıntı", "Çözüm"]
     assert [row.split("  ", 1)[0] for row in rows[1:]] == [
+        "ffmpeg",
+        "ffprobe",
+        "libx264",
+        "aac",
+        "Altyazı (libass)",
+        "loudnorm",
+        "Python",
+        "Apple Silicon",
+        "Boş disk alanı",
+        "Derin analiz",
+    ]
+    assert "TAMAM" in rows[1]
+    assert "UYARI" in rows[8]
+    # Deep analysis is optional: a warning that names the fallback.
+    assert "UYARI" in rows[10] and "Fast selection is used instead." in rows[10]
+    if not has_subtitles:
+        assert "HATA" in rows[5]
+        assert "Install an FFmpeg build with libass/subtitles support" in rows[5]
+
+    monkeypatch.setattr(sys, "argv", ["klipper", "doctor", "--json-progress"])
+    monkeypatch.setattr("klipper.asr.adapters.offline", lambda: None)
+    monkeypatch.setattr("klipper.asr.adapters.MLXWhisper", lambda: None)
+    assert main() == (0 if has_subtitles else 1)
+    report = json.loads(capsys.readouterr().out)
+    names = [
         "ffmpeg",
         "ffprobe",
         "libx264",
@@ -106,12 +134,28 @@ def test_doctor_lists_checks_and_exits_for_missing_libass(
         "Free disk",
         "Deep analysis",
     ]
-    assert "WARNING" in rows[8]
-    # Deep analysis is optional: a warning that names the fallback.
-    assert "WARNING" in rows[10] and "Fast selection is used instead." in rows[10]
-    if not has_subtitles:
-        assert "ERROR" in rows[5]
-        assert "Install an FFmpeg build with libass/subtitles support" in rows[5]
+    checks = report["checks"] + report["deep_checks"]
+    assert [check["name"] for check in checks] == names
+    assert [check["id"] for check in checks] == names
+    assert report["checks"][4]["label"] == "Altyazı (libass)"
+    assert report["checks"][4]["status"] == ("ok" if has_subtitles else "error")
+
+
+@pytest.mark.parametrize(("score", "expected"), [(7, "—"), (0.72, "Orta")])
+def test_candidate_tables_use_shared_strength(score: float, expected: str) -> None:
+    candidate = Candidate(
+        id="c1",
+        range=Range(start_ms=0, end_ms=15000),
+        sentence_ids=[],
+        first_sentence="Örnek.",
+        score=score,
+        reasons=[],
+        flags=[],
+        origin="öneri",
+    )
+    assert _row(1, candidate, "deep")[2] == expected
+    assert _auto_row(1, candidate, None, "deep")[2] == expected
+    assert candidate.score == score
 
 
 def test_doctor_reports_missing_tools() -> None:

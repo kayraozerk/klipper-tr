@@ -170,6 +170,25 @@ def _decimal(value: float) -> str:
     return f"{value:.2f}".replace(".", ",")
 
 
+def confidence_text(
+    score: float, path: str = RULES, *, dots: bool = False
+) -> tuple[str, str]:
+    """Return the strength label and tooltip text for a stored candidate score."""
+    if score > 1:
+        return "—", "eski ölçek"
+    thresholds = THRESHOLDS.get(path, THRESHOLDS[RULES])
+    if score >= thresholds["selective"]:
+        label = "Güçlü"
+    elif score >= thresholds["balanced"]:
+        label = "Orta"
+    else:
+        label = "Zayıf"
+    if dots:
+        filled = round(max(0.0, score) * 5)
+        label = f"{label} {'●' * filled}{'○' * (5 - filled)}"
+    return label, f"Puan {_decimal(score)}"
+
+
 def _seconds(milliseconds: int) -> str:
     return f"{milliseconds / 1000:.0f} sn"
 

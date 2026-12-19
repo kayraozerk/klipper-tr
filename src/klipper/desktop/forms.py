@@ -178,6 +178,8 @@ class Form(QWidget):
                 continue
             if _is_path(action):
                 value = str(Path(value).expanduser())
+                if not options and value.startswith("-"):
+                    value = f"./{value}"
             repeated = isinstance(action, argparse._AppendAction)
             values = (
                 shlex.split(value)
@@ -190,10 +192,9 @@ class Form(QWidget):
                         action.type(item)
                 except (ValueError, argparse.ArgumentTypeError) as exc:
                     raise ValueError(tr.INVALID.format(title)) from exc
-            if repeated:
-                # One flag per value: "a b" becomes --flag a --flag b.
-                for item in values:
-                    argv.extend((options[-1], item))
+            if options and action.nargs in (None, "?"):
+                # Bind each value to its flag so argparse accepts a leading dash.
+                argv.extend(f"{options[-1]}={item}" for item in values)
                 continue
             if options:
                 argv.append(options[-1])

@@ -513,6 +513,68 @@ def test_names_exclude_sentence_openers():
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        "Siz bizi iyi tanıyorsunuz.",
+        "Yani Siz haklısınız.",
+        "Ben Şimdi bunu anladım.",
+        "Bu Böyle olmaz.",
+        "Dinledik. “Yani Ben öyle düşünmedim.”",
+        "Evet, Siz devam edin. Peki, Bu nasıl oldu?",
+        "Tamam, SİZ BİZİ duyuyorsunuz.",
+    ],
+)
+def test_discourse_markers_are_not_name_warnings(text: str) -> None:
+    assert not [
+        match for kind, match in context_flags(text) if kind == "kisi_kurum_adi"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("Ayşe Yılmaz toplantıya geldi.", "Ayşe Yılmaz"),
+        ("Yani Ayşe Kaya katılacak.", "Ayşe Kaya"),
+        ("Siz Murat Bey ile konuşun.", "Murat Bey"),
+        ("Ayşe Hanım geldi.", "Ayşe Hanım"),
+        ("Dün, Deniz geldi.", "Deniz"),
+        ("Ben Elif ile konuştum.", "Elif"),
+        ("Peki, Burak katılacak.", "Burak"),
+        ("Hani Özgür aramıştı.", "Özgür"),
+        ("Bunu Ece söyledi.", "Ece"),
+        ("Yağmur Akın katıldı.", "Yağmur Akın"),
+        ("Toplantıya bugün İnci geldi.", "İnci"),
+        ("Konuyu önce Şule anlattı.", "Şule"),
+        ("Ömer'le konuşacağız.", "Ömer"),
+        ("Çağla’yı dinledik.", "Çağla"),
+        ("Derken Gökçe geldi.", "Gökçe"),
+        ("Bugün İpek burada.", "İpek"),
+        ("Bu Işıl için önemli.", "Işıl"),
+        ("Şimdi Kerem Başar burada.", "Kerem Başar"),
+        ("Bunu C. K. Demir yazdı.", "C. K. Demir"),
+        ("Mehmet Ali Kılıç katılacak.", "Mehmet Ali Kılıç"),
+        ("ODTÜ duyurdu.", "ODTÜ"),
+        ("Yani TÜBİTAK destekliyor.", "TÜBİTAK"),
+        ("Sayın Ankara Üniversitesi ekibi geldi.", "Ankara Üniversitesi"),
+        (
+            "İstanbul Teknik Üniversitesi toplantı düzenledi.",
+            "İstanbul Teknik Üniversitesi",
+        ),
+        ("Yani Yeşilay bu projede.", "Yeşilay"),
+        ("Bakın, Kızılay burada.", "Kızılay"),
+        ("Birleşmiş Milletler toplantı düzenledi.", "Birleşmiş Milletler"),
+        ("Dün, Türk Dil Kurumu açıkladı.", "Türk Dil Kurumu"),
+        ("TRT Akşam duyurdu.", "TRT Akşam"),
+        ("Boğaziçi Üniversitesi Şimdi açıkladı.", "Boğaziçi Üniversitesi"),
+    ],
+)
+def test_labeled_names_survive_filter(text: str, name: str) -> None:
+    assert [
+        match for kind, match in context_flags(text) if kind == "kisi_kurum_adi"
+    ] == [name]
+
+
+@pytest.mark.parametrize(
     ("text", "strength"),
     [
         ("Motivasyon içeriden gelmek zorunda.", 1),

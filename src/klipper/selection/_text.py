@@ -50,6 +50,12 @@ _ADVICE = re.compile(
 )
 _CONTEXT_CUE = re.compile(r"^(?:evet|hayır|çünkü|bu yüzden|o yüzden)\b")
 _TITLES = {"bey", "hanım", "bay", "bayan", "dr", "prof", "dr.", "prof."}
+_NOT_NAME = frozenset(
+    "siz biz ben sen o bu şu yani ama evet hayır şimdi peki işte hani bakın "
+    "arkadaşlar beni seni sizi bizi sana size bize onlar bunlar şunlar bunu onu sizin bizim "
+    "benim çünkü ve veya fakat ancak oysa dolayısıyla bugün dün sonuçta "
+    "merhaba selamlar lütfen ayrıca sonra öyle böyle sayın derken".split()
+)
 _UPPER = "A-ZÇĞİÖŞÜÂÎÛ"
 _LOWER = "a-zçğıöşüâîû"
 _NAME_WORD = rf"(?:[{_UPPER}][{_LOWER}]+|[{_UPPER}]{{2,}}|[{_UPPER}]\.)"
@@ -131,17 +137,26 @@ def opening_context_cue(text: str) -> str | None:
 def context_flags(text: str) -> Iterator[tuple[str, str]]:
     """Yield warning kinds with the original matched text."""
     for match in _NAME.finditer(text):
-        name = match[0]
-        prefix = text[: match.start()].rstrip(' \t\n"“‘(«')
-        if not prefix or prefix.endswith((".", "?", "!", "…")):
-            first, *rest = name.split(maxsplit=1)
-            if not first.isupper():
-                if not rest:
-                    continue
-                name = rest[0]
-        if all(_lower(part) in _TITLES for part in name.split()):
+        parts = list(re.finditer(r"\S+", match[0]))
+        start, end = 0, len(parts)
+        while start < end and _lower(parts[start][0]) in _NOT_NAME:
+            start += 1
+        while start < end and _lower(parts[end - 1][0]) in _NOT_NAME:
+            end -= 1
+        if start == end:
             continue
-        yield "kisi_kurum_adi", name
+        prefix = text[: match.start()].rstrip(' \t\n"“‘(«')
+        first = parts[start][0]
+        if (
+            len(parts) == end == 1
+            and (not prefix or prefix.endswith((".", "?", "!", "…")))
+            and not first.isupper()
+            and text[match.end() : match.end() + 1] not in {"'", "’"}
+        ):
+            continue
+        if all(_lower(part[0]) in _TITLES for part in parts[start:end]):
+            continue
+        yield "kisi_kurum_adi", match[0][parts[start].start() : parts[end - 1].end()]
     matches = list(_WORD.finditer(text))
     words = [_lower(match[0]) for match in matches]
     for index, match in enumerate(matches):
