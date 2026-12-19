@@ -1,6 +1,5 @@
 """Candidate navigation, source context, review controls and output playback."""
 
-import json
 import re
 from pathlib import Path
 
@@ -18,9 +17,11 @@ from PySide6.QtWidgets import (
 )
 
 from klipper import application
+from klipper.application.session import read_selection
 from klipper.captions import load_style
 from klipper.captions.style import available_styles
 from klipper.domain import Candidate, Project, Range
+from klipper.selection import RULES, confidence_text
 
 from . import strings as tr
 from .home import title
@@ -72,30 +73,8 @@ def decimal(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".").replace(".", ",")
 
 
-def ideas(folder: Path) -> dict[str, str]:
-    """Main-idea titles from the versioned selection cache, when present."""
-    try:
-        data = json.loads((folder / "cache" / "selection.json").read_bytes())
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict) or data.get("version") != 1:
-        return {}
-    return {
-        str(entry.get("id")): str(entry["title"])
-        for entry in data.get("candidates", [])
-        if isinstance(entry, dict) and entry.get("title")
-    }
-
-
 _POINTS = re.compile(r"(?P<label>.+?)\s+(?P<points>[+-]\d+)")
 _WARNING_PREFIXES = ("Soru eksik", "Olumsuzluk", "Kişi veya kurum adı", "Tavsiye")
-
-
-def strength(score: float) -> str:
-    """Five dots; confidence is 0–1, older point totals are capped at five."""
-    filled = round(score * 5) if score <= 1 else round(score)
-    filled = max(0, min(5, filled))
-    return "●" * filled + "○" * (5 - filled)
 
 
 def why(reasons: list[str]) -> list[str]:
@@ -145,6 +124,7 @@ class Review(QWidget):
         self.items.setWordWrap(True)
         # Wrapped rows follow the list width, so a horizontal bar is never useful.
         self.items.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.items.setVerticalScrollMode(QListView.ScrollMode.ScrollPerPixel)
         self.items.setResizeMode(QListView.ResizeMode.Adjust)
         self.items.currentRowChanged.connect(self.select)
         self.items.itemClicked.connect(self.replay)
@@ -202,7 +182,13 @@ class Review(QWidget):
         self.heading.setText(title(folder))
         self.timeline.duration = project.source.duration_ms
         self.timeline.intervals = [c.range for c in project.candidates]
-        self.ideas = ideas(folder)
+        selection = read_selection(folder) or {}
+        self.selector = selection.get("selector", RULES)
+        self.ideas = {
+            str(entry.get("id")): str(entry["title"])
+            for entry in selection.get("candidates", [])
+            if isinstance(entry, dict) and entry.get("title")
+        }
         self.count.setText(tr.REVIEW_COUNT.format(count=len(project.candidates)))
         transcribed = project.cache_key is not None
         self.transcribe.setText(tr.RETRANSCRIBE if transcribed else tr.TRANSCRIBE)
@@ -219,6 +205,8 @@ class Review(QWidget):
         index = 0
         for i, candidate in enumerate(project.candidates):
             self.items.addItem(self._title(i))
+            _, tooltip = confidence_text(candidate.score, self.selector)
+            self.items.item(i).setToolTip(tooltip)
             if project.ui_state and project.ui_state.candidate_id == candidate.id:
                 index = i
         self.items.blockSignals(False)
@@ -244,12 +232,14 @@ class Review(QWidget):
             if self.settings.value(self._key(c), False, type=bool)
             else ""
         )
+        strength, _ = confidence_text(c.score, self.selector)
         return prefix + tr.CANDIDATE.format(
             number=i + 1,
             start=clock(c.range.start_ms),
             end=clock(c.range.end_ms),
             seconds=decimal((c.range.end_ms - c.range.start_ms) / 1000),
             idea=self.ideas.get(c.id) or c.first_sentence[:110],
+            strength=strength,
         )
 
     def replay(self) -> None:
@@ -271,6 +261,7 @@ class Review(QWidget):
         self.player.pause()
         self.candidate = c = self.project.candidates[index] if index >= 0 else None
         self.details.clear()
+        self.details.setToolTip("")
         self.player.setVisible(bool(c))
         if c:
             edit, state = self.project.edit, self.project.ui_state
@@ -284,11 +275,12 @@ class Review(QWidget):
                 f"⚠  {tr.WARNINGS.get(f.kind, f.kind)}: “{f.match}”" for f in c.flags
             ]
             idea = self.ideas.get(c.id)
+            strength, tooltip = confidence_text(c.score, self.selector, dots=True)
             self.details.setPlainText(
                 "\n".join(
                     [
                         *([idea, ""] if idea else []),
-                        tr.STRENGTH.format(dots=strength(c.score)),
+                        tr.STRENGTH.format(strength=strength),
                         "",
                         *why(c.reasons),
                         "",
@@ -297,7 +289,7 @@ class Review(QWidget):
                     ]
                 )
             )
-            self.details.setToolTip(tr.STRENGTH_TIP.format(score=f"{c.score:g}"))
+            self.details.setToolTip(tooltip)
             self.replay()
         self.controls()
 

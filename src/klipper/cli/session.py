@@ -30,9 +30,11 @@ from klipper.media import MediaError, MediaInfo, probe
 from klipper.selection import (
     MAX_CANDIDATES,
     PATH_LABELS,
+    RULES,
     SENSITIVITIES,
     SENSITIVITY_LABELS,
     SelectionResult,
+    confidence_text,
     validate_clip_duration,
 )
 
@@ -504,20 +506,22 @@ def _warning_summary(candidate: Candidate) -> str:
     return ", ".join(f"{kind}×{count}" for kind, count in counts.items()) or "—"
 
 
-def _row(index: int, candidate: Candidate) -> tuple[str, ...]:
+def _row(index: int, candidate: Candidate, path: str = RULES) -> tuple[str, ...]:
     return (
         str(index),
         _span(candidate.range),
-        f"{candidate.score:g}",
+        confidence_text(candidate.score, path)[0],
         _warnings(candidate),
     )
 
 
-def _auto_row(index: int, candidate: Candidate, edit: Edit | None) -> tuple[str, ...]:
+def _auto_row(
+    index: int, candidate: Candidate, edit: Edit | None, path: str = RULES
+) -> tuple[str, ...]:
     return (
         str(index),
         _span(edit.range if edit is not None else candidate.range),
-        f"{candidate.score:g}",
+        confidence_text(candidate.score, path)[0],
         _warning_summary(candidate),
     )
 
@@ -765,7 +769,9 @@ def _auto(args: argparse.Namespace) -> int:
                     f"Aday {index}: zaten dışa aktarılmış, atlanıyor.",
                     path=str(done),
                 )
-                rows.append((*_auto_row(index, candidate, job.edit), done.name))
+                rows.append(
+                    (*_auto_row(index, candidate, job.edit, result.path), done.name)
+                )
                 continue
             target = dict(candidate=candidate.id, expected_revision=project.revision)
             proof = application.proof(folder, **target)
@@ -776,13 +782,21 @@ def _auto(args: argparse.Namespace) -> int:
         except _ERRORS as exc:
             failed += 1
             print(f"Aday {index}: {describe(exc).message}", file=sys.stderr)
-            rows.append((*_auto_row(index, candidate, job.edit), "Dışa aktarılamadı"))
+            rows.append(
+                (
+                    *_auto_row(index, candidate, job.edit, result.path),
+                    "Dışa aktarılamadı",
+                )
+            )
         else:
             written += 1
             if progress:
                 _report(True, f"Aday {index}: {exported.path}", path=str(exported.path))
             rows.append(
-                (*_auto_row(index, candidate, job.edit), Path(exported.path).name)
+                (
+                    *_auto_row(index, candidate, job.edit, result.path),
+                    Path(exported.path).name,
+                )
             )
     counts = dict(
         planned=len(candidates), reused=reused, written=written, failed=failed
@@ -797,7 +811,7 @@ def _auto(args: argparse.Namespace) -> int:
             stage="render",
         )
         return int(bool(failed))
-    _table(("Aday", "Zaman", "Güven", "Uyarılar", "Çıktı"), rows)
+    _table(("Aday", "Zaman", "Güç", "Uyarılar", "Çıktı"), rows)
     print(
         f"{len(candidates)} klip: {written} yeni, {reused} önceden vardı, "
         f"{failed} başarısız."
@@ -1102,10 +1116,10 @@ def _run(args: argparse.Namespace) -> int:
                 _empty(result.elimination_reasons)
             if available:
                 _table(
-                    ("Aday", "Zaman", "Güven", "Uyarılar", "Kimlik", "Başlık"),
+                    ("Aday", "Zaman", "Güç", "Uyarılar", "Kimlik", "Başlık"),
                     [
                         (
-                            *_row(index, candidate),
+                            *_row(index, candidate, result.path),
                             candidate.id,
                             _title(result, candidate),
                         )

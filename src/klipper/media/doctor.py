@@ -7,10 +7,17 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from klipper.errors import DOCTOR_TEXT
+
 from ._tools import MediaToolError, Tool, ffmpeg_capabilities, find_tool, tool_version
 
 Status = Literal["ok", "warning", "error"]
 MIN_FREE_BYTES = 1024**3
+_LABELS = {
+    "Free disk": "disk",
+    "Deep analysis": "deep",
+    "libass/subtitles": "subtitles",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +28,28 @@ class CheckResult:
     status: Status
     detail: str
     solution: str = ""
+
+    @property
+    def id(self) -> str:
+        """Keep the original name as the stable identifier."""
+        return self.name
+
+    @property
+    def label(self) -> str:
+        """Localize display names without changing their identifiers."""
+        key = _LABELS.get(self.id)
+        return DOCTOR_TEXT[key] if key else self.name
+
+    def as_json(self) -> dict[str, str]:
+        """Expose both identifiers along with the display label."""
+        return dict(
+            id=self.id,
+            name=self.name,
+            label=self.label,
+            status=self.status,
+            detail=self.detail,
+            solution=self.solution,
+        )
 
 
 def _tool_check(name: Tool) -> tuple[CheckResult, Path | None]:

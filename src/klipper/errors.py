@@ -11,6 +11,19 @@ import json
 from dataclasses import dataclass, field
 from string import Formatter
 
+DOCTOR_TEXT = {
+    "check": "Kontrol",
+    "status": "Durum",
+    "detail": "Ayrıntı",
+    "solution": "Çözüm",
+    "ok": "TAMAM",
+    "warning": "UYARI",
+    "error": "HATA",
+    "disk": "Boş disk alanı",
+    "deep": "Derin analiz",
+    "subtitles": "Altyazı (libass)",
+}
+
 # Placeholders are named so a translation may reorder them safely.
 CATALOG: dict[str, str] = {
     # Proof, approval and export

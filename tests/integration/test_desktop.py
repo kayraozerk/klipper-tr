@@ -14,17 +14,25 @@ pytest.importorskip("pytestqt")
 import hashlib
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel, QPushButton
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QLabel,
+    QListView,
+    QPushButton,
+)
 from pytestqt.qtbot import QtBot
 
 from klipper import store
 from klipper.application import editing
+from klipper.captions.style import available_styles
 from klipper.cli import build_parser
 from klipper.desktop import strings as tr
 from klipper.desktop.forms import Form, Tools, registry
 from klipper.desktop.jobs import Job
 from klipper.desktop.window import Window
-from klipper.domain import CandidateFlag, Range
+from klipper.domain import CandidateFlag, Project, Range
 
 
 def test_forms_cover_every_option(qtbot: QtBot) -> None:
@@ -192,7 +200,6 @@ def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
             field.setCurrentIndex(field.findData(value))
         else:
             field.setText(value)
-    assert form.arguments() == example
     assert parser.parse_args(form.arguments()) == parser.parse_args(example)
 
 
@@ -204,16 +211,41 @@ def test_repeated_option(qtbot: QtBot) -> None:
     form.fields["project"].setText("p")
     form.fields["protect"].setText("0.1,0.1,0.2,0.2 0.5,0.5,0.1,0.1")
     argv = form.arguments()
-    assert argv[-4:] == [
-        "--protect",
-        "0.1,0.1,0.2,0.2",
-        "--protect",
-        "0.5,0.5,0.1,0.1",
+    assert argv[-2:] == [
+        "--protect=0.1,0.1,0.2,0.2",
+        "--protect=0.5,0.5,0.1,0.1",
     ]
     assert len(parser.parse_args(argv).protect) == 2
     form.fields["protect"].setText("0.1,0.1,0.2")
     with pytest.raises(ValueError):
         form.arguments()
+
+
+def test_form_preserves_values_starting_with_a_dash(qtbot: QtBot) -> None:
+    parser = build_parser()
+    form = Form("cut", registry(parser)["cut"])
+    qtbot.addWidget(form)
+    form.fields["source"].setText("-source.mp4")
+    form.fields["start"].setText("0")
+    form.fields["end"].setText("1")
+    form.fields["output"].setText("-my clip.mp4")
+    argv = form.arguments()
+    assert argv[1] == "./-source.mp4"
+    assert "--output=-my clip.mp4" in argv
+    parsed = parser.parse_args(argv)
+    assert parsed.source == Path("-source.mp4")
+    assert parsed.output == Path("-my clip.mp4")
+
+    form = Form("edit", registry(parser)["edit"])
+    qtbot.addWidget(form)
+    form.fields["project"].setText("p")
+    form.fields["start_word"].setText("-5")
+    form.fields["text"].setText("--başlık")
+    argv = form.arguments()
+    assert "--start-word=-5" in argv
+    assert "--text=--başlık" in argv
+    parsed = parser.parse_args(argv)
+    assert (parsed.start_word, parsed.text) == (-5, "--başlık")
 
 
 def test_future_command(qtbot: QtBot) -> None:
@@ -230,10 +262,8 @@ def test_future_command(qtbot: QtBot) -> None:
     assert form.arguments() == [
         "future",
         "--allow-language-mismatch",
-        "--scale",
-        "1.5",
-        "--color",
-        "blue",
+        "--scale=1.5",
+        "--color=blue",
     ]
 
 
@@ -1003,8 +1033,8 @@ def test_progress_names_the_phase_and_time_left(
     assert window.stage_text({"stage": "suggest"}) == "Ana fikirler aranıyor…"
 
 
-def test_reasons_read_as_plain_turkish(tmp_path: Path) -> None:
-    from klipper.desktop.review import ideas, strength, why
+def test_reasons_read_as_plain_turkish() -> None:
+    from klipper.desktop.review import why
 
     assert why(
         ["Temiz başlangıç +1", "Konu eşleşmesi +3", "Soru eksik (neden) +0", "x -1"]
@@ -1012,14 +1042,69 @@ def test_reasons_read_as_plain_turkish(tmp_path: Path) -> None:
     assert why(["Güven 0,82", "Anahtar cümle: “a”", "Hikâye veya anekdot"]) == [
         "✓  Hikâye veya anekdot"
     ]
-    assert strength(0.82) == "●●●●○" and strength(9) == "●●●●●"
+
+
+def test_review_displays_strength_without_exposing_legacy_points(
+    window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review = window.review
+    monkeypatch.setattr(review, "replay", lambda: None)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "project.json"
+    project = Project.model_validate_json(fixture.read_bytes())
+    candidate = project.candidates[0]
+    candidate.score = 7
     cache = tmp_path / "cache" / "selection.json"
     cache.parent.mkdir()
     cache.write_text(
-        json.dumps({"version": 1, "candidates": [{"id": "c", "title": "Faiz"}]})
+        json.dumps(
+            {
+                "version": 1,
+                "selector": "deep",
+                "candidates": [{"id": candidate.id, "title": "Uzun başlık " * 35}],
+            }
+        ),
+        encoding="utf-8",
     )
-    assert ideas(tmp_path) == {"c": "Faiz"}
-    assert ideas(tmp_path / "none") == {}
+    review.open(tmp_path, project, [])
+    assert "Uzun başlık" in review.items.item(0).text()
+    assert review.items.wordWrap()
+    assert (
+        review.items.horizontalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    assert review.items.verticalScrollMode() == QListView.ScrollMode.ScrollPerPixel
+    assert review.items.resizeMode() == QListView.ResizeMode.Adjust
+    assert "Güç —" in review.details.toPlainText()
+    assert review.details.toolTip() == "eski ölçek"
+    assert candidate.score == 7
+
+    candidate.score = 0.72
+    review.open(tmp_path, project, [])
+    assert "Güç Orta ●●●●○" in review.details.toPlainText()
+    assert review.details.toolTip() == "Puan 0,72"
+    assert "0,72" not in review.details.toPlainText()
+
+
+def test_review_discovers_user_template_and_reads_its_loudness(
+    window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from klipper.desktop.review import fill_templates
+
+    styles = tmp_path / "settings" / "sablonlar"
+    styles.mkdir(parents=True, exist_ok=True)
+    original = available_styles()["reels"].read_text(encoding="utf-8")
+    (styles / "custom.yaml").write_text(
+        original.replace("lufs: -14", "lufs: -19"), encoding="utf-8"
+    )
+    review = window.review
+    monkeypatch.setattr(review, "replay", lambda: None)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "project.json"
+    review.open(tmp_path, Project.model_validate_json(fixture.read_bytes()), [])
+    fill_templates(review.style_box, "custom")
+    assert review.style_box.currentData() == "custom"
+    assert "−19 LUFS" in review.format.toolTip()
+    review.style_box.setCurrentIndex(review.style_box.findData("reels"))
+    assert "−14 LUFS" in review.format.toolTip()
 
 
 def test_deep_fallback_is_shown_after_the_run(
