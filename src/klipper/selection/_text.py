@@ -58,9 +58,10 @@ _OPENERS = frozenset(
 )
 # Conservative given-name seeds for ambiguous initial capitals only.
 _GIVEN_NAMES = frozenset(
-    "abdullah ahmet ali ayşe ben cem elif fatih mehmet murat orhan özgür tülin yağmur".split()
+    "abdullah ahmet ali ayşe cem elif fatih mehmet murat orhan özgür tülin yağmur".split()
 )
-_KNOWN_NAME_STARTS = _GIVEN_NAMES | {"birleşmiş", "boğaziçi", "istanbul"}
+_PLACE_OR_INSTITUTION_STARTS = {"birleşmiş", "boğaziçi", "istanbul"}
+_KNOWN_NAME_STARTS = _GIVEN_NAMES | _PLACE_OR_INSTITUTION_STARTS
 _UPPER = "A-ZÇĞİÖŞÜÂÎÛ"
 _LOWER = "a-zçğıöşüâîû"
 _NAME_WORD = rf"(?:[{_UPPER}][{_LOWER}]+|[{_UPPER}]{{2,}}|[{_UPPER}]\.)"
@@ -154,37 +155,38 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
         ):
             continue
         if sentence_start:
-            suffix = _NAME_SUFFIX.match(text, match.end())
-            while end and names[end - 1] in _OPENERS and not suffix:
-                end -= 1
-            if end and not parts[0][0].isupper():
+            if names[0] in _OPENERS:
+                start = 1
+            elif not parts[0][0].isupper():
                 if end == 1:
-                    if not suffix:
+                    if not _NAME_SUFFIX.match(text, match.end()):
                         continue
                 elif names[0] not in _KNOWN_NAME_STARTS:
                     start = 1
-            while start < end and names[start] in _OPENERS:
-                remaining = end - start
-                if remaining == 1 and suffix:
-                    break
-                # Prefer a surname after ambiguous "Ben" unless a first-person
-                # past verb supports the pronoun reading ("Ben ... gittim").
-                if (
-                    names[start] in _GIVEN_NAMES
-                    and remaining == 2
-                    and not suffix
-                    and names[start + 1] not in _GIVEN_NAMES
-                    and (
-                        start > 0
-                        or not re.match(
-                            r"[^.!?…]*[dt][ıiuü]m(?=[.!?…]|$)", text[match.end() :]
-                        )
-                    )
-                ):
-                    break
+            # A bare discourse fragment ("Toplantıda Siz") is not a name.
+            # An apostrophe still identifies standalone proper nouns ("Dün Ben’i").
+            if (
+                end == 2
+                and not parts[0][0].isupper()
+                and names[1] in _OPENERS
+                and not _NAME_SUFFIX.match(text, match.end())
+            ):
+                continue
+            if start < end - 1 and names[start] in {"neden", "niye"}:
                 start += 1
-            if start < end - 1 and _CONTINUATION.fullmatch(names[start]):
-                start += 1
+            # Keep greetings and transitions outside institution names.
+            if (
+                end > 1
+                and names[-1] in {"merhabalar", "şimdi"}
+                and (parts[0][0].isupper() or names[-2] == "üniversitesi")
+            ):
+                end -= 1
+        if (
+            start < end - 1
+            and names[start] == "ben"
+            and names[start + 1] in _PLACE_OR_INSTITUTION_STARTS
+        ):
+            start += 1
         if start == end or all(name in _TITLES for name in names[start:end]):
             continue
         yield "kisi_kurum_adi", match[0][parts[start].start() : parts[end - 1].end()]
