@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-22
+
 ### Fixed
 
 - Two-pass loudness normalization compensates for true-peak overshoot after resampling to 48 kHz.
@@ -223,7 +225,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - FFmpeg capability detection supports both FFmpeg 7 and 8 filter tables.
 - Captions keep Turkish percentages and inflected amounts together, wrap oversized text at 48 px and skip punctuation when highlighting speech.
 
-[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/kayraozerk/klipper-tr/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/kayraozerk/klipper-tr/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/kayraozerk/klipper-tr/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.6.0...v1.0.0
 [0.6.0]: https://github.com/kayraozerk/klipper-tr/compare/v0.5.0...v0.6.0
