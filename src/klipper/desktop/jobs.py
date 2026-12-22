@@ -1,10 +1,14 @@
 """Non-blocking CLI execution with line framing and process-tree cancellation."""
 
+from __future__ import annotations
+
 import json
 import os
+import select
 import signal
 import subprocess
 import sys
+from contextlib import suppress
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -14,31 +18,23 @@ from klipper.cli.failure import EVENTS
 GRACE_MS = 1500
 
 
-def _in_session(pid: int, session: int) -> bool:
+def _watch_leader(pid: int) -> select.kqueue | None:
+    if not hasattr(select, "kqueue"):
+        return None
+    queue = select.kqueue()
     try:
-        return os.getsid(pid) == session
-    except (ProcessLookupError, PermissionError):
-        return False
-
-
-def _group_members(group: int) -> dict[int, str]:
-    """Capture other members of the group and their process start times."""
-    try:
-        listing = subprocess.run(
-            ["ps", "-axo", "pid=,pgid=,lstart="],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=0.2,
+        event = select.kevent(
+            pid,
+            filter=select.KQ_FILTER_PROC,
+            flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+            fflags=select.KQ_NOTE_EXIT,
         )
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    members = {}
-    for line in listing.stdout.splitlines():
-        fields = line.split(maxsplit=2)
-        if len(fields) == 3 and fields[1] == str(group) and fields[0] != str(group):
-            members[int(fields[0])] = fields[2]
-    return members
+        queue.control([event], 0, 0)
+    except OSError:
+        with suppress(OSError):
+            queue.close()
+        raise
+    return queue
 
 
 class Job(QObject):
@@ -55,7 +51,7 @@ class Job(QObject):
         self.output_timer.timeout.connect(self._poll)
         self.cancel_timer = QTimer(self, singleShot=True)
         self.cancel_timer.timeout.connect(self._sweep)
-        self.members: dict[int, str] = {}
+        self._queue: select.kqueue | None = None
         self.args: list[str] = []
         self.running = False
         self.cancelled = False
@@ -89,9 +85,14 @@ class Job(QObject):
             self.line.emit(self.error)
             self._finish(1)
             return
-        for pipe in (self.process.stdout, self.process.stderr):
-            assert pipe is not None
-            os.set_blocking(pipe.fileno(), False)
+        try:
+            for pipe in (self.process.stdout, self.process.stderr):
+                assert pipe is not None
+                os.set_blocking(pipe.fileno(), False)
+            self._queue = _watch_leader(self.process.pid)
+        except OSError as error:
+            self._watch_failed(self.process, error)
+            return
         self.output_timer.start()
 
     def restart(self) -> None:
@@ -106,38 +107,18 @@ class Job(QObject):
         process = self.process
         if process is None:
             return
-        # Record the session's members even when the CLI leader has already
-        # exited: its FFmpeg or Python children may still be running and must
-        # get the same grace period and forced stop.
-        self.members = {
-            pid: started
-            for pid, started in _group_members(process.pid).items()
-            if _in_session(pid, process.pid)
-        }
-        if not self.members and not self._live_leader(process):
-            return
         self._signal(process, signal.SIGINT)
         self.cancel_timer.start(GRACE_MS)
 
     @staticmethod
-    def _live_leader(process: subprocess.Popen[bytes]) -> bool:
-        # This thread alone polls the child. If it exits just after poll(),
-        # its unreaped PID cannot be reassigned before the group signal.
-        return process.poll() is None and _in_session(process.pid, process.pid)
-
-    def _signal(self, process: subprocess.Popen[bytes], sig: signal.Signals) -> None:
-        if self._live_leader(process):
+    def _signal(process: subprocess.Popen[bytes], sig: signal.Signals) -> None:
+        # start_new_session makes the leader PID the PGID. Keep the leader
+        # unreaped until after signaling so the kernel cannot reuse that ID.
+        if process.returncode is None:
             try:
                 os.killpg(process.pid, sig)
             except (ProcessLookupError, PermissionError):
                 pass
-        elif self.members:
-            for pid, started in _group_members(process.pid).items():
-                if self.members.get(pid) == started and _in_session(pid, process.pid):
-                    try:
-                        os.kill(pid, sig)
-                    except (ProcessLookupError, PermissionError):
-                        pass
 
     def flush(self) -> None:
         """Run a pending post-cancel sweep now, e.g. before the app quits."""
@@ -148,16 +129,53 @@ class Job(QObject):
     def _sweep(self) -> None:
         if self.process is not None:
             self._signal(self.process, signal.SIGKILL)
-        self.members.clear()
+
+    def _close_watcher(self) -> None:
+        queue, self._queue = self._queue, None
+        if queue is not None:
+            queue.close()
+
+    def _watch_failed(self, process: subprocess.Popen[bytes], error: OSError) -> None:
+        self.output_timer.stop()
+        self.cancel_timer.stop()
+        with suppress(OSError):
+            self._close_watcher()
+        self._signal(process, signal.SIGKILL)
+        process.wait()
+        for pipe in (process.stdout, process.stderr):
+            assert pipe is not None
+            pipe.close()
+        self.cancelled = False
+        self.failure = None
+        self.buffers = [b"", b""]
+        self.error = str(error)
+        self.line.emit(self.error)
+        self._finish(1)
+
+    def _exited(self, pid: int) -> bool:
+        if self._queue is not None:
+            if not self._queue.control(None, 1, 0):
+                return False
+            self._close_watcher()
+        elif not hasattr(select, "kqueue"):
+            return (
+                os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                is not None
+            )
+        return True
 
     def _poll(self) -> None:
         process = self.process
         assert process is not None
-        code = process.poll()
+        try:
+            exited = self._exited(process.pid)
+        except OSError as error:
+            self._watch_failed(process, error)
+            return
         for channel, pipe in enumerate((process.stdout, process.stderr)):
             assert pipe is not None
             # Bound the final drain even when a descendant keeps writing.
-            for _ in range(16 if code is not None else 1):
+            for _ in range(16 if exited else 1):
                 try:
                     chunk = os.read(pipe.fileno(), 65536)
                 except BlockingIOError:
@@ -165,9 +183,14 @@ class Job(QObject):
                 if not chunk:
                     break
                 self._read(channel, chunk)
-            if code is not None:
-                pipe.close()
+        # Output callbacks can request cancellation during the final drain.
+        if not exited or self.cancel_timer.isActive():
+            return
+        code = process.poll()
         if code is not None:
+            for pipe in (process.stdout, process.stderr):
+                assert pipe is not None
+                pipe.close()
             self._finish(code if code >= 0 else 1)
 
     def _read(self, channel: int, chunk: bytes) -> None:
@@ -203,7 +226,7 @@ class Job(QObject):
 
     def _finish(self, code: int) -> None:
         self.output_timer.stop()
+        self.running = False
         for channel in (0, 1):
             self._read(channel, b"\n")
-        self.running = False
         self.finished.emit(130 if self.cancelled else code)

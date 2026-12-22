@@ -7,7 +7,11 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+<<<<<<< Updated upstream
 - Two-pass loudness normalization compensates for true-peak overshoot after resampling to 48 kHz.
+=======
+- The desktop cancellation PID reuse race documented in 1.1.0 is fixed. Cancellation signals the entire job group even if the CLI exits early and reserves the leader's PID until the final signal.
+>>>>>>> Stashed changes
 - macOS CI uses FFmpeg 7 with libass to avoid a hang in FFmpeg 9.1 when encoding the synthetic mono track as 192 kb/s AAC. Homebrew downloads are cached. Pytest now dumps thread stacks after 120 seconds per test and reports the 30 slowest durations.
 - Desktop and CLI share the same candidate strength labels. Saved v1.0 scores display an em dash, with an old-scale tooltip in the desktop.
 - The human-readable `klipper doctor` table uses Turkish headings, labels and statuses. JSON check identifiers retain their original values.
