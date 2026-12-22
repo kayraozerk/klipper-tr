@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "klipper-tr"
-version = "1.1.0"
+version = "1.1.1"
 description = "A local toolkit for turning Turkish broadcasts into captioned vertical clips."
 readme = "README.md"
 requires-python = ">=3.11,<3.12"
