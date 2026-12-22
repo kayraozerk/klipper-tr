@@ -12,7 +12,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The human-readable `klipper doctor` table uses Turkish headings, labels and statuses. JSON check identifiers retain their original values.
 - Desktop forms bind single-value options to their values so paths and text starting with a dash can be passed to the CLI.
 - Candidate rows scroll vertically by pixel. The usage guide identifies the Klipper checkout as the default output location when running from source.
-- Turkish name warnings skip common sentence openers. This can shorten names such as “Ben Stiller” to “Stiller” at the start of a sentence.
+- Turkish name warnings skip common sentence openers and drop a sentence-initial pronoun. Mid-sentence, “Ben” is kept as part of a name unless a known place or institution follows. A name such as “Ben Stiller” at the start of a sentence warns as “Stiller”.
 - Candidate review handles malformed selector metadata, identifies legacy scores with missing metadata, and keeps tooltip precision consistent with strength thresholds.
 - Doctor check details and remedies are localized into Turkish while preserving JSON check identifiers.
 - Desktop caption replacement accepts dash-prefixed text in either field, and single-value forms show a validation message for a bare double dash.
