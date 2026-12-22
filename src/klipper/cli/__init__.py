@@ -33,7 +33,8 @@ def _deep_checks() -> tuple[list[CheckResult], dict[str, object]]:
 
     reason = models.disabled_reason() or models.platform_reason()
     rows = models.status()
-    chosen = models.llm_for_memory(models.memory_gb())
+    memory = models.memory_gb()
+    chosen = models.llm_for_memory(memory)
     checks = []
     for row in [] if reason else rows:
         if not row.selected:
@@ -46,27 +47,29 @@ def _deep_checks() -> tuple[list[CheckResult], dict[str, object]]:
                 CheckResult(
                     name,
                     "warning",
-                    f"Not downloaded (~{row.spec.download_gb:.1f} GB, "
-                    f"{row.spec.license})",
-                    "Run klipper doctor --download-models once online; "
-                    "until then fast selection is used.",
+                    message(
+                        "doctor_model_missing",
+                        size=f"{row.spec.download_gb:.1f}".replace(".", ","),
+                        license=row.spec.license,
+                    ),
+                    message("doctor_model_install"),
                 )
             )
     if reason is None and chosen is None:
-        reason = f"bellek yetersiz ({models.memory_gb():.0f} GB; en az 8 GB gerekir)"
+        reason = message("deep_memory", gb=f"{memory:.0f}")
     if reason is None and not all(r.installed for r in rows if r.selected):
-        reason = "modeller indirilmemiş (klipper doctor --download-models)"
+        reason = message("doctor_deep_models_missing")
     if reason:
         checks.append(
             CheckResult(
                 "Deep analysis",
                 "warning",
-                f"Unavailable: {reason}",
-                "Fast selection is used instead.",
+                message("doctor_deep_unavailable", reason=reason),
+                message("doctor_deep_fallback"),
             )
         )
     else:
-        checks.append(CheckResult("Deep analysis", "ok", "Ready (offline)"))
+        checks.append(CheckResult("Deep analysis", "ok", message("doctor_deep_ready")))
     data = {
         "available": reason is None,
         "reason": reason,

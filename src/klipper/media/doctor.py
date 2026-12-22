@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from klipper.errors import DOCTOR_TEXT
+from klipper.errors import DOCTOR_TEXT, message
 
 from ._tools import MediaToolError, Tool, ffmpeg_capabilities, find_tool, tool_version
 
@@ -56,8 +56,13 @@ def _tool_check(name: Tool) -> tuple[CheckResult, Path | None]:
     try:
         executable = find_tool(name)
         version = tool_version(name, executable)
-    except MediaToolError as exc:
-        return CheckResult(name, "error", "Unavailable", str(exc)), None
+    except MediaToolError:
+        return CheckResult(
+            name,
+            "error",
+            message("doctor_tool_unavailable", tool=name),
+            message("doctor_ffmpeg_install"),
+        ), None
     return CheckResult(name, "ok", f"{version} ({executable})"), executable
 
 
@@ -68,32 +73,36 @@ def _ffmpeg_features(executable: Path | None) -> list[CheckResult]:
         ("libass/subtitles", "filters", "subtitles"),
         ("loudnorm", "filters", "loudnorm"),
     )
-    install = (
-        "Install an FFmpeg build with {name} support. On macOS, run brew install ffmpeg-full "
-        "and add $(brew --prefix ffmpeg-full)/bin to PATH."
-    )
     listings: dict[str, set[str]] = {}
-    failures: dict[str, str] = {}
     for listing in ("encoders", "filters"):
         if executable is None:
-            failures[listing] = "Install a working FFmpeg build and rerun doctor."
             continue
         try:
             listings[listing] = ffmpeg_capabilities(executable, listing)
-        except MediaToolError as exc:
-            failures[listing] = str(exc)
+        except MediaToolError:
+            continue
 
     checks = []
     for name, listing, feature in required:
-        if listing in failures:
+        if listing not in listings:
             checks.append(
-                CheckResult(name, "error", "Could not check", failures[listing])
+                CheckResult(
+                    name,
+                    "error",
+                    message("doctor_feature_unchecked"),
+                    message("doctor_ffmpeg_check"),
+                )
             )
         elif feature in listings[listing]:
-            checks.append(CheckResult(name, "ok", "Available"))
+            checks.append(CheckResult(name, "ok", message("doctor_feature_available")))
         else:
             checks.append(
-                CheckResult(name, "error", "Missing", install.format(name=name))
+                CheckResult(
+                    name,
+                    "error",
+                    message("doctor_feature_missing"),
+                    message("doctor_feature_install", name=name),
+                )
             )
     return checks
 
@@ -101,15 +110,17 @@ def _ffmpeg_features(executable: Path | None) -> list[CheckResult]:
 def _disk_check(path: Path) -> CheckResult:
     try:
         free = shutil.disk_usage(path).free
-    except OSError as exc:
+    except OSError:
         return CheckResult(
-            "Free disk", "error", str(exc), "Run doctor from an accessible directory."
+            "Free disk",
+            "error",
+            message("doctor_disk_unavailable", path=path),
+            message("doctor_disk_retry"),
         )
-    detail = f"{free / MIN_FREE_BYTES:.2f} GiB available"
+    amount = f"{free / MIN_FREE_BYTES:.2f}".replace(".", ",")
+    detail = message("doctor_disk_free", amount=amount)
     if free < MIN_FREE_BYTES:
-        return CheckResult(
-            "Free disk", "error", detail, "Make at least 1 GiB available and retry."
-        )
+        return CheckResult("Free disk", "error", detail, message("doctor_disk_cleanup"))
     return CheckResult("Free disk", "ok", detail)
 
 
@@ -122,7 +133,7 @@ def doctor(path: str | Path = ".") -> list[CheckResult]:
     python_check = CheckResult("Python", "ok", python_detail)
     if sys.version_info[:2] != (3, 11):
         python_check = CheckResult(
-            "Python", "error", python_detail, "Run Klipper with Python 3.11."
+            "Python", "error", python_detail, message("doctor_python_required")
         )
     apple_silicon = CheckResult("Apple Silicon", "ok", f"{system} {machine}")
     if (system, machine) != ("Darwin", "arm64"):
@@ -130,7 +141,7 @@ def doctor(path: str | Path = ".") -> list[CheckResult]:
             "Apple Silicon",
             "warning",
             f"{system} {machine}",
-            "Use native arm64 Python on an Apple Silicon Mac for MLX transcription.",
+            message("doctor_arm64_required"),
         )
     return [
         ffmpeg,

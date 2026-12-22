@@ -139,6 +139,32 @@ CATALOG: dict[str, str] = {
     ),
     "media_failed": "Video işlenemedi. Ayrıntılar kayıtta.",
     "save_failed": "Klip kaydedilemedi: {path}",
+    # Doctor details and remedies
+    "doctor_tool_unavailable": "{tool} bulunamadı veya çalışmıyor.",
+    "doctor_ffmpeg_install": "FFmpeg'i kurun veya güncelleyin; ffmpeg ve ffprobe PATH üzerinde olmalı.",
+    "doctor_ffmpeg_check": "Çalışan bir FFmpeg sürümü kurup sistem kontrolünü yineleyin.",
+    "doctor_feature_unchecked": "FFmpeg özelliği denetlenemedi.",
+    "doctor_feature_available": "Kullanılabilir",
+    "doctor_feature_missing": "Gerekli FFmpeg özelliği eksik.",
+    "doctor_feature_install": (
+        "{name} desteği olan bir FFmpeg sürümü kurun. macOS'te brew install ffmpeg-full "
+        "komutunu çalıştırıp $(brew --prefix ffmpeg-full)/bin yolunu PATH'e ekleyin."
+    ),
+    "doctor_disk_unavailable": "Boş disk alanı ölçülemedi ({path}).",
+    "doctor_disk_retry": "Sistem kontrolünü erişilebilir bir klasörden çalıştırın.",
+    "doctor_disk_free": "{amount} GiB boş",
+    "doctor_disk_cleanup": "En az 1 GiB yer açıp yeniden deneyin.",
+    "doctor_python_required": "Klipper'ı Python 3.11 ile çalıştırın.",
+    "doctor_arm64_required": "MLX ile yazıya dökmek için Apple Silicon Mac'te arm64 Python kullanın.",
+    "doctor_model_missing": "İndirilmemiş (~{size} GB, {license})",
+    "doctor_model_install": (
+        "İnternete bağlıyken klipper doctor --download-models komutunu çalıştırın. "
+        "O zamana kadar hızlı seçim kullanılır."
+    ),
+    "doctor_deep_models_missing": "modeller indirilmemiş (klipper doctor --download-models)",
+    "doctor_deep_unavailable": "Kullanılamıyor: {reason}",
+    "doctor_deep_fallback": "Bunun yerine hızlı seçim kullanılır.",
+    "doctor_deep_ready": "Hazır (çevrimdışı)",
     # Deep analysis (local language models); reasons fill deep_fallback
     "deep_fallback": "Derin analiz kullanılamadı: {reason}; hızlı seçim kullanıldı.",
     "deep_disabled": "{variable} ile kapatıldı",
@@ -160,6 +186,7 @@ CATALOG: dict[str, str] = {
     "deep_download_ready": "Derin analiz modelleri hazır.",
     # Command input
     "minutes_invalid": "Toplam süre aktif süreden kısa olamaz.",
+    "replace_pair_invalid": "Aranacak metni ve yerine geçecek metni birlikte girin.",
     "render_budget": (
         "{clips} klip için tahmini hazırlama süresi yaklaşık {minutes} dk; "
         "{limit} dk sınırını aşıyor."

@@ -183,7 +183,10 @@ class Review(QWidget):
         self.timeline.duration = project.source.duration_ms
         self.timeline.intervals = [c.range for c in project.candidates]
         selection = read_selection(folder) or {}
-        self.selector = selection.get("selector", RULES)
+        self.selector: str | None = None
+        if "selector" in selection:
+            selector = selection["selector"]
+            self.selector = selector if isinstance(selector, str) else RULES
         self.ideas = {
             str(entry.get("id")): str(entry["title"])
             for entry in selection.get("candidates", [])

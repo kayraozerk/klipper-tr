@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from klipper.cli import build_parser
-from klipper.cli.session import _limit, project
+from klipper.cli.session import _limit, project, replace_arguments
 
 from . import strings as tr
 from .theme import label as label_widget
@@ -74,7 +74,9 @@ class Form(QWidget):
         self.name = name
         self.fields: dict[str, QLineEdit | QComboBox | QCheckBox] = {}
         self.actions = [
-            a for a in parser._actions if not isinstance(a, argparse._HelpAction)
+            a
+            for a in parser._actions
+            if not isinstance(a, argparse._HelpAction) and a.help != argparse.SUPPRESS
         ]
         layout = QFormLayout(self)
         layout.setVerticalSpacing(15)
@@ -186,6 +188,13 @@ class Form(QWidget):
                 if repeated or action.nargs not in (None, "?")
                 else [value]
             )
+            if "--replace" in options:
+                if len(values) != action.nargs:
+                    raise ValueError(tr.INVALID.format(title))
+                argv.extend(replace_arguments(*values))
+                continue
+            if options and "--" in values:
+                raise ValueError(tr.DASH_SEPARATOR.format(field=title))
             if action.type:
                 try:
                     for item in values:

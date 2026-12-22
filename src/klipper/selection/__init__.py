@@ -16,6 +16,7 @@ from typing import Literal, Protocol
 from unicodedata import normalize
 from uuid import uuid5
 
+from klipper.desktop import strings as tr
 from klipper.domain import Annotation, Candidate, CandidateFlag, Range, Transcript
 from klipper.errors import KlipperError
 
@@ -171,22 +172,29 @@ def _decimal(value: float) -> str:
 
 
 def confidence_text(
-    score: float, path: str = RULES, *, dots: bool = False
+    score: float, path: str | None = RULES, *, dots: bool = False
 ) -> tuple[str, str]:
     """Return the strength label and tooltip text for a stored candidate score."""
-    if score > 1:
-        return "—", "eski ölçek"
+    if not math.isfinite(score):
+        return tr.CONFIDENCE_UNAVAILABLE, tr.CONFIDENCE_INVALID
+    if path is None or score > 1:
+        return tr.CONFIDENCE_UNAVAILABLE, tr.CONFIDENCE_LEGACY
     thresholds = THRESHOLDS.get(path, THRESHOLDS[RULES])
     if score >= thresholds["selective"]:
-        label = "Güçlü"
+        label = tr.CONFIDENCE_STRONG
     elif score >= thresholds["balanced"]:
-        label = "Orta"
+        label = tr.CONFIDENCE_MEDIUM
     else:
-        label = "Zayıf"
+        label = tr.CONFIDENCE_WEAK
     if dots:
         filled = round(max(0.0, score) * 5)
-        label = f"{label} {'●' * filled}{'○' * (5 - filled)}"
-    return label, f"Puan {_decimal(score)}"
+        label = tr.CONFIDENCE_DOTS.format(
+            label=label, filled="●" * filled, empty="○" * (5 - filled)
+        )
+    shown = (
+        _decimal(score) if round(score, 2) == score else str(score).replace(".", ",")
+    )
+    return label, tr.CONFIDENCE_SCORE.format(score=shown)
 
 
 def _seconds(milliseconds: int) -> str:

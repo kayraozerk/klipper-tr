@@ -54,12 +54,17 @@ _NOT_NAME = frozenset(
     "siz biz ben sen o bu şu yani ama evet hayır şimdi peki işte hani bakın "
     "arkadaşlar beni seni sizi bizi sana size bize onlar bunlar şunlar bunu onu sizin bizim "
     "benim çünkü ve veya fakat ancak oysa dolayısıyla bugün dün sonuçta "
-    "merhaba selamlar lütfen ayrıca sonra öyle böyle sayın derken".split()
+    "merhaba merhabalar selamlar lütfen ayrıca sonra öyle böyle sayın derken".split()
 )
+_KNOWN_NAME_STARTS = frozenset(
+    "ayşe birleşmiş cem istanbul mehmet orhan tülin yağmur".split()
+)
+_KNOWN_COMPOUND_NAMES = {("ben", "affleck"), ("boğaziçi", "üniversitesi")}
 _UPPER = "A-ZÇĞİÖŞÜÂÎÛ"
 _LOWER = "a-zçğıöşüâîû"
 _NAME_WORD = rf"(?:[{_UPPER}][{_LOWER}]+|[{_UPPER}]{{2,}}|[{_UPPER}]\.)"
 _NAME = re.compile(rf"(?<!\w){_NAME_WORD}(?:[^\S\n]+{_NAME_WORD})*(?!\w)")
+_NAME_SUFFIX = re.compile(rf"['’][{_LOWER}]")
 _CONNECTOR = re.compile(
     r"^(?:ama|ve|çünkü|yani|bu yüzden|o yüzden|fakat|ancak|oysa|veya|ya da|dolayısıyla)\b"
 )
@@ -138,23 +143,37 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
     """Yield warning kinds with the original matched text."""
     for match in _NAME.finditer(text):
         parts = list(re.finditer(r"\S+", match[0]))
+        names = tuple(_lower(part[0]) for part in parts)
         start, end = 0, len(parts)
-        while start < end and _lower(parts[start][0]) in _NOT_NAME:
-            start += 1
-        while start < end and _lower(parts[end - 1][0]) in _NOT_NAME:
-            end -= 1
-        if start == end:
-            continue
         prefix = text[: match.start()].rstrip(' \t\n"“‘(«')
-        first = parts[start][0]
-        if (
-            len(parts) == end == 1
-            and (not prefix or prefix.endswith((".", "?", "!", "…")))
-            and not first.isupper()
-            and text[match.end() : match.end() + 1] not in {"'", "’"}
+        sentence_start = not prefix or prefix.endswith((".", "?", "!", "…"))
+        has_suffix = _NAME_SUFFIX.match(text, match.end()) is not None
+        while (
+            start < end
+            and names[start] in _NOT_NAME
+            and not (start == end - 1 and has_suffix)
+            and names[start : start + 2] not in _KNOWN_COMPOUND_NAMES
         ):
-            continue
-        if all(_lower(part[0]) in _TITLES for part in parts[start:end]):
+            start += 1
+        while (
+            start < end
+            and not (end == len(parts) and has_suffix)
+            and names[end - 1] in _NOT_NAME
+        ):
+            end -= 1
+        first_end = match.start() + parts[0].end()
+        # Keep verified compounds intact even when a trailing discourse word was trimmed.
+        if (
+            start == 0
+            and start < end
+            and sentence_start
+            and not parts[0][0].isupper()
+            and text[first_end : first_end + 1] not in {"'", "’"}
+            and (end < len(parts) or names[0] not in _KNOWN_NAME_STARTS)
+            and names[:end] not in _KNOWN_COMPOUND_NAMES
+        ):
+            start += 1
+        if start == end or all(name in _TITLES for name in names[start:end]):
             continue
         yield "kisi_kurum_adi", match[0][parts[start].start() : parts[end - 1].end()]
     matches = list(_WORD.finditer(text))

@@ -40,6 +40,7 @@ from klipper.application import editing
 from klipper.application.framing import snapped
 from klipper.application.framing import still as source_still
 from klipper.captions.style import BOTTOM, HEIGHT, LEFT, RIGHT, TOP, WIDTH
+from klipper.cli.session import replace_arguments
 from klipper.domain import NormalizedRect, Range, Word
 from klipper.media import MediaError
 
@@ -816,7 +817,11 @@ class Editor(QWidget):
 
     def set_text(self) -> None:
         if cue := self._cue():
-            self.edit("--cue", cue, f"--text={self.text.toPlainText()}")
+            text = self.text.toPlainText()
+            if text == "--":
+                self.message.emit(tr.DASH_SEPARATOR.format(field=tr.FIELDS["text"]))
+                return
+            self.edit("--cue", cue, f"--text={text}")
 
     def split_cue(self) -> None:
         if cue := self._cue():
@@ -833,7 +838,7 @@ class Editor(QWidget):
 
     def replace_all(self) -> None:
         if self.find.text():
-            self.edit("--replace", self.find.text(), self.replacement.text())
+            self.edit(*replace_arguments(self.find.text(), self.replacement.text()))
 
     def add_to_vocabulary(self) -> None:
         term = self.replacement.text().strip() or self.text.textCursor().selectedText()

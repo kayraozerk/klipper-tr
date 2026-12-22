@@ -4,6 +4,7 @@ from uuid import UUID
 
 import pytest
 
+from klipper.desktop import strings
 from klipper.domain import Annotation, Range, Sentence, Transcript
 from klipper.errors import KlipperError
 from klipper.selection import (
@@ -12,6 +13,7 @@ from klipper.selection import (
     PREFERRED_MAX_MS,
     SENSITIVITIES,
     THRESHOLDS,
+    confidence_text,
     range_with_question,
     select_candidates,
     validate_maximum,
@@ -522,6 +524,12 @@ def test_names_exclude_sentence_openers():
         "Dinledik. “Yani Ben öyle düşünmedim.”",
         "Evet, Siz devam edin. Peki, Bu nasıl oldu?",
         "Tamam, SİZ BİZİ duyuyorsunuz.",
+        "Toplantıda Siz ne dediniz?",
+        "Ayşe Siz ne dediniz?",
+        "Galiba Siz yanıldınız.",
+        "Aslında Ben de düşündüm.",
+        "Hocam Siz devam edin.",
+        "Herkese Merhaba.",
     ],
 )
 def test_discourse_markers_are_not_name_warnings(text: str) -> None:
@@ -572,6 +580,83 @@ def test_labeled_names_survive_filter(text: str, name: str) -> None:
     assert [
         match for kind, match in context_flags(text) if kind == "kisi_kurum_adi"
     ] == [name]
+
+
+@pytest.mark.parametrize(
+    ("text", "name"),
+    [
+        ("Dün Ben'i aradım.", "Ben"),
+        ("Dün Ben’i aradım.", "Ben"),
+        ("Bugün Ben Affleck konuştu.", "Ben Affleck"),
+        ("Ben Affleck konuştu.", "Ben Affleck"),
+        ("Ben Ankara'da doğdum.", "Ankara"),
+        ("Bugün Ben Ankara’ya gittim.", "Ankara"),
+        ("Ben Abdullah Ezik.", "Abdullah Ezik"),
+        ("Gittim İzmir Özel Türk Koleji'ni gördüm.", "İzmir Özel Türk Koleji"),
+        ("Kitabı Orhan Pamuk yazdı.", "Orhan Pamuk"),
+        ("Romanı Orhan Pamuk yazdı.", "Orhan Pamuk"),
+        ("Tülin Özen konuştu.", "Tülin Özen"),
+        ("Cem Yiğit Üzümoğlu konuştu.", "Cem Yiğit Üzümoğlu"),
+        ("Orada Michelangelo 'nun cevabı var.", "Michelangelo"),
+    ],
+)
+def test_name_warnings_keep_names_without_sentence_openers(
+    text: str, name: str
+) -> None:
+    assert [
+        match for kind, match in context_flags(text) if kind == "kisi_kurum_adi"
+    ] == [name]
+
+
+def test_name_warnings_do_not_affect_candidate_scores_or_ranking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transcript = argument_talk()
+    transcript.sentences[1].text += " Bugün Ben Ankara’ya gittim."
+    with_warnings = select_candidates(transcript, maximum=10)
+    assert any(
+        flag.kind == "kisi_kurum_adi" and flag.match == "Ankara"
+        for candidate in with_warnings.candidates + with_warnings.over_limit
+        for flag in candidate.flags
+    )
+
+    def without_name_flags(text: str):
+        return (flag for flag in context_flags(text) if flag[0] != "kisi_kurum_adi")
+
+    monkeypatch.setattr("klipper.selection.context_flags", without_name_flags)
+    without_warnings = select_candidates(transcript, maximum=10)
+    assert [(c.id, c.score) for c in with_warnings.candidates] == [
+        (c.id, c.score) for c in without_warnings.candidates
+    ]
+    assert [(c.id, c.score) for c in with_warnings.over_limit] == [
+        (c.id, c.score) for c in without_warnings.over_limit
+    ]
+
+
+@pytest.mark.parametrize(
+    ("score", "path", "label", "tooltip"),
+    [
+        (0.699, "rules", "Orta", "Puan 0,699"),
+        (0.6999999999999998, "rules", "Orta", "Puan 0,6999999999999998"),
+        (0.7, "rules", "Güçlü", "Puan 0,70"),
+        (0.599, "deep", "Zayıf", "Puan 0,599"),
+        (0.749, "deep", "Orta", "Puan 0,749"),
+        (-0.1, "rules", "Zayıf", "Puan -0,10"),
+        (float("nan"), "rules", "—", "geçersiz puan"),
+    ],
+)
+def test_confidence_tooltip_preserves_threshold_precision(
+    score: float, path: str, label: str, tooltip: str
+) -> None:
+    assert confidence_text(score, path) == (label, tooltip)
+
+
+def test_confidence_uses_catalogue(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(strings, "CONFIDENCE_STRONG", "Strong")
+    monkeypatch.setattr(strings, "CONFIDENCE_SCORE", "Score {score}")
+    monkeypatch.setattr(strings, "CONFIDENCE_LEGACY", "Legacy score")
+    assert confidence_text(0.7, dots=True) == ("Strong ●●●●○", "Score 0,70")
+    assert confidence_text(7) == ("—", "Legacy score")
 
 
 @pytest.mark.parametrize(

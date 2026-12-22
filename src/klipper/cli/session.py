@@ -49,6 +49,27 @@ RENDER_OVERHEAD_S = 5.0
 RENDER_BUDGET_S = 600
 
 
+def replace_arguments(find: str, replacement: str) -> list[str]:
+    """Encode a caption replacement pair even when its values resemble options."""
+    if find.startswith("-") or replacement.startswith("-"):
+        return ["--caption-pair=" + json.dumps([find, replacement], ensure_ascii=False)]
+    return ["--replace", find, replacement]
+
+
+def _replace_pair(value: str) -> list[str]:
+    try:
+        pair = json.loads(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(message("replace_pair_invalid")) from exc
+    if (
+        not isinstance(pair, list)
+        or len(pair) != 2
+        or not all(isinstance(item, str) for item in pair)
+    ):
+        raise argparse.ArgumentTypeError(message("replace_pair_invalid"))
+    return pair
+
+
 class _Analysis(argparse.BooleanOptionalAction):
     """--deep / --no-deep, with --fast as the readable synonym of --no-deep."""
 
@@ -297,11 +318,15 @@ def add_commands(subcommands: argparse._SubParsersAction) -> None:
         metavar="N",
         help="Move the end by N words (negative: earlier)",
     )
-    edit.add_argument(
+    replacement = edit.add_mutually_exclusive_group()
+    replacement.add_argument(
         "--replace",
         nargs=2,
         metavar=("FIND", "REPLACE"),
         help="Replace text in every caption without re-running recognition",
+    )
+    replacement.add_argument(
+        "--caption-pair", dest="replace", type=_replace_pair, help=argparse.SUPPRESS
     )
     edit.add_argument(
         "--cue",
