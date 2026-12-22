@@ -72,7 +72,10 @@ def test_render_key_covers_recipe(tmp_path: Path) -> None:
     assert len({item.render_key for item in [spec, *variants]}) == len(variants) + 1
 
 
-def test_render_key_invalidates_v2_loudnorm_receipts(tmp_path: Path) -> None:
+@pytest.mark.parametrize("version", [2])
+def test_render_key_invalidates_old_loudnorm_receipts(
+    tmp_path: Path, version: int
+) -> None:
     spec = RenderSpec(
         tmp_path / "input.mp4", Range(start_ms=200, end_ms=1500), target_lufs=-14
     )
@@ -80,11 +83,11 @@ def test_render_key_invalidates_v2_loudnorm_receipts(tmp_path: Path) -> None:
     del old_recipe["crop"], old_recipe["display"], old_recipe["pad"]
     old_recipe["source"] = normalize("NFC", str(spec.source))
     old_recipe["range"] = spec.range.model_dump()
-    old_recipe["normalization"] = "loudnorm-2pass-checked-v2:TP=-1.5"
+    old_recipe["normalization"] = f"loudnorm-2pass-checked-v{version}:TP=-1.5"
     encoded = json.dumps(old_recipe, sort_keys=True, separators=(",", ":")).encode()
     assert spec.render_key != hashlib.sha256(encoded).hexdigest()
     current = encoded.replace(
-        b"loudnorm-2pass-checked-v2", b"loudnorm-2pass-checked-v3"
+        f"loudnorm-2pass-checked-v{version}".encode(), b"loudnorm-2pass-checked-v3"
     )
     assert spec.render_key == hashlib.sha256(current).hexdigest()
 
@@ -102,11 +105,123 @@ def test_render_key_invalidates_v2_loudnorm_receipts(tmp_path: Path) -> None:
     ),
     [
         (-14.0, -1.6, -14.0, -1.6, -1.5, 0.0, 2, ""),
-        (-15.0, -1.0, -15.1, -1.6, -2.1, 1.0, 3, ",volume=0.10dB"),
+        (-15.0, -1.0, -14.25, -1.6, -2.1, 1.0, 3, ",volume=0.10dB"),
         (-14.0, -1.0, -14.0, -1.6, -2.1, 0.0, 3, ""),
         (-14.0, -1.0, -14.0, -1.49, -2.1, 0.0, 3, ",volume=-0.01dB"),
         (-15.0, -1.6, -14.0, -1.2, -1.5, 1.0, 3, ",volume=-0.30dB"),
         (-14.0, 1.5, -14.0, -1.2, -4.0, 0.0, 3, ",volume=-0.30dB"),
+        pytest.param(
+            float("nan"),
+            -1.0,
+            float("inf"),
+            -1.2,
+            -2.1,
+            0.0,
+            3,
+            ",volume=-0.30dB",
+            id="nonfinite-loudness",
+        ),
+        pytest.param(
+            float("-inf"),
+            float("nan"),
+            -14.0,
+            -1.6,
+            -1.5,
+            0.0,
+            2,
+            "",
+            id="nonfinite-check",
+        ),
+        pytest.param(
+            -15.0,
+            float("inf"),
+            -15.0,
+            float("nan"),
+            -1.5,
+            1.0,
+            3,
+            "",
+            id="nonfinite-peaks",
+        ),
+        pytest.param(
+            -15.0,
+            -1.0,
+            -15.0,
+            float("-inf"),
+            -2.1,
+            1.0,
+            3,
+            "",
+            id="nonfinite-verified-peak",
+        ),
+        pytest.param(
+            -17.0,
+            -1.0,
+            -17.0,
+            -5.0,
+            -2.1,
+            3.0,
+            3,
+            ",volume=3.00dB",
+            id="positive-boundary",
+        ),
+        pytest.param(
+            -18.0,
+            -1.0,
+            -18.0,
+            -5.0,
+            -2.1,
+            3.0,
+            3,
+            ",volume=3.00dB",
+            id="positive-clamp",
+        ),
+        pytest.param(
+            -11.0,
+            -1.0,
+            -11.0,
+            -2.0,
+            -2.1,
+            -3.0,
+            3,
+            ",volume=-3.00dB",
+            id="negative-boundary",
+        ),
+        pytest.param(
+            -10.0,
+            -1.0,
+            -10.0,
+            -2.0,
+            -2.1,
+            -3.0,
+            3,
+            ",volume=-3.00dB",
+            id="negative-clamp",
+        ),
+        pytest.param(
+            -14.0,
+            -1.0,
+            -14.0,
+            2.0,
+            -2.1,
+            0.0,
+            3,
+            ",volume=-3.50dB",
+            id="peak-trim-beyond-clamp",
+        ),
+        pytest.param(
+            -15.0,
+            -1.0,
+            -15.1,
+            -1.6,
+            -2.1,
+            1.0,
+            3,
+            ",volume=1.10dB,aresample=192000"
+            ",alimiter=limit=0.822243:release=20:level=false:latency=true"
+            ",aresample=48000",
+            id="limit-peaks-to-recover-loudness",
+        ),
     ],
 )
 def test_normalize_corrects_true_peak(

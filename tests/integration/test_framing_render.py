@@ -257,7 +257,7 @@ def _loudness(path: Path) -> tuple[float, float]:
 
 
 @pytest.mark.parametrize("amplitude", [0.01, 0.6])
-@pytest.mark.parametrize("seed", [1, 2, 6])
+@pytest.mark.parametrize("seed", [1, 2, 3])
 def test_two_pass_loudnorm_reaches_minus_14(
     ffmpeg: Path, tmp_path: Path, amplitude: float, seed: int
 ) -> None:
@@ -277,7 +277,7 @@ def test_two_pass_loudnorm_reaches_minus_14(
             f"anoisesrc=color=pink:amplitude={amplitude}:sample_rate=48000"
             f":duration=14:seed={seed}",
             "-af",
-            "volume='0.7+0.3*sin(2*PI*0.7*t)':eval=frame",
+            "volume='0.6+0.4*sin(2*PI*0.7*t)':eval=frame",
             "-c:v",
             "libx264",
             "-preset",

@@ -190,8 +190,17 @@ def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
         return corrected
     error = target - verified["input_i"]
     gain = 0.0
-    if ceiling < TRUE_PEAK and math.isfinite(error) and abs(error) > 0.2:
+    if math.isfinite(error) and abs(error) > 0.2:
         gain = max(-3.0, min(3.0, error))
+    if gain > 0 and gain - headroom > 0.2:
+        # Recover loudness by limiting peaks instead of capping gain across
+        # the whole clip. Oversample and leave margin for the final resample.
+        limit = 10 ** ((TRUE_PEAK - 0.2) / 20)
+        return (
+            f"{corrected},volume={gain:.2f}dB,aresample=192000"
+            f",alimiter=limit={limit:.6f}:release=20:level=false:latency=true"
+            ",aresample=48000"
+        )
     gain = round(min(gain, headroom), 2)
     if gain:
         return f"{corrected},volume={gain:.2f}dB"
