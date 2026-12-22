@@ -16,23 +16,27 @@ from klipper.cli.failure import EVENTS
 
 # Cancel: SIGINT to the group, SIGKILL to what is left after the grace period.
 GRACE_MS = 1500
+WATCH_FAILURE_WAIT_SECONDS = 0.1
 
 
 def _watch_leader(pid: int) -> select.kqueue | None:
     if not hasattr(select, "kqueue"):
         return None
+    event = select.kevent(
+        pid,
+        filter=select.KQ_FILTER_PROC,
+        flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+        fflags=select.KQ_NOTE_EXIT,
+    )
     queue = select.kqueue()
     try:
-        event = select.kevent(
-            pid,
-            filter=select.KQ_FILTER_PROC,
-            flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-            fflags=select.KQ_NOTE_EXIT,
-        )
         queue.control([event], 0, 0)
-    except OSError:
+    except OSError as error:
         with suppress(OSError):
             queue.close()
+        if isinstance(error, ProcessLookupError):
+            # The leader exited before registration. Let polling drain and reap it.
+            return None
         raise
     return queue
 
@@ -140,8 +144,10 @@ class Job(QObject):
         self.cancel_timer.stop()
         with suppress(OSError):
             self._close_watcher()
-        self._signal(process, signal.SIGKILL)
-        process.wait()
+        with suppress(OSError):
+            self._signal(process, signal.SIGKILL)
+        with suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=WATCH_FAILURE_WAIT_SECONDS)
         for pipe in (process.stdout, process.stderr):
             assert pipe is not None
             pipe.close()

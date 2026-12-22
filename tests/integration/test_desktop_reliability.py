@@ -151,20 +151,69 @@ def test_normal_finish_sends_no_signal(
     assert signals == [] and not job.cancel_timer.isActive()
 
 
-@pytest.mark.parametrize("operation", ["kqueue", "register", "read", "waitid"])
-def test_watcher_error_kills_and_reaps_job(
-    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, operation: str
+def _mock_kqueue(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    queue = Mock()
+    monkeypatch.setattr(jobs.select, "kqueue", Mock(return_value=queue), raising=False)
+    monkeypatch.setattr(jobs.select, "kevent", Mock(), raising=False)
+    for flag in ("KQ_FILTER_PROC", "KQ_EV_ADD", "KQ_EV_ONESHOT", "KQ_NOTE_EXIT"):
+        monkeypatch.setattr(jobs.select, flag, 1, raising=False)
+    return queue
+
+
+def test_leader_exit_before_kqueue_registration_finishes_normally(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue = _mock_kqueue(monkeypatch)
+    queue.control.side_effect = ProcessLookupError(errno.ESRCH, "leader exited")
+    process = Mock(pid=42, poll=Mock(return_value=0))
+    monkeypatch.setattr(jobs.subprocess, "Popen", Mock(return_value=process))
+    monkeypatch.setattr(jobs.os, "set_blocking", Mock())
+    monkeypatch.setattr(jobs.os, "read", Mock(side_effect=[b"done\n", b"", b""]))
+    killpg = Mock()
+    monkeypatch.setattr(jobs.os, "killpg", killpg)
+
+    job = Job()
+    lines: list[str] = []
+    job.line.connect(lines.append)
+    with qtbot.waitSignal(job.finished, timeout=1000) as finished:
+        job.start(["auto", "s"])
+
+    assert finished.args == [0] and lines == ["done"]
+    assert not job.error
+    queue.close.assert_called_once_with()
+    process.poll.assert_called_once_with()
+    killpg.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("operation", "kill_error"),
+    [
+        ("kqueue", None),
+        ("register", None),
+        ("read", None),
+        ("waitid", None),
+        ("register", PermissionError(errno.EPERM, "kill denied")),
+        ("register", OSError(errno.EIO, "kill failed")),
+    ],
+)
+def test_watcher_error_reports_failure_after_bounded_cleanup(
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    operation: str,
+    kill_error: OSError | None,
 ) -> None:
     error = OSError(errno.EIO, "watcher failed")
     process = Mock(pid=42, returncode=None)
-    killpg = Mock()
+    killpg = Mock(side_effect=kill_error)
+    if kill_error is not None:
+        process.wait.side_effect = jobs.subprocess.TimeoutExpired("klipper", 0.1)
     cleanup = Mock()
     cleanup.attach_mock(killpg, "killpg")
     cleanup.attach_mock(process.wait, "wait")
     monkeypatch.setattr(jobs.subprocess, "Popen", Mock(return_value=process))
     monkeypatch.setattr(jobs.os, "set_blocking", Mock())
     monkeypatch.setattr(jobs.os, "killpg", killpg)
-    queue = Mock()
+    queue = None
     if operation == "waitid":
         monkeypatch.delattr(jobs.select, "kqueue", raising=False)
         monkeypatch.setattr(jobs.os, "P_PID", 1, raising=False)
@@ -172,12 +221,7 @@ def test_watcher_error_kills_and_reaps_job(
             monkeypatch.setattr(jobs.os, flag, 1, raising=False)
         monkeypatch.setattr(jobs.os, "waitid", Mock(side_effect=error), raising=False)
     else:
-        monkeypatch.setattr(
-            jobs.select, "kqueue", Mock(return_value=queue), raising=False
-        )
-        monkeypatch.setattr(jobs.select, "kevent", Mock(), raising=False)
-        for flag in ("KQ_FILTER_PROC", "KQ_EV_ADD", "KQ_EV_ONESHOT", "KQ_NOTE_EXIT"):
-            monkeypatch.setattr(jobs.select, flag, 1, raising=False)
+        queue = _mock_kqueue(monkeypatch)
         if operation == "kqueue":
             jobs.select.kqueue.side_effect = error
         elif operation == "register":
@@ -195,10 +239,14 @@ def test_watcher_error_kills_and_reaps_job(
     assert job.error == str(error) and lines == [str(error)]
     assert not job.running and not job.output_timer.isActive()
     assert not job.cancel_timer.isActive() and job._queue is None
-    assert cleanup.mock_calls == [call.killpg(42, signal.SIGKILL), call.wait()]
+    assert cleanup.mock_calls == [
+        call.killpg(42, signal.SIGKILL),
+        call.wait(timeout=jobs.WATCH_FAILURE_WAIT_SECONDS),
+    ]
     process.stdout.close.assert_called_once_with()
     process.stderr.close.assert_called_once_with()
-    assert queue.close.call_count == (1 if operation in ("register", "read") else 0)
+    if queue is not None:
+        assert queue.close.call_count == (1 if operation in ("register", "read") else 0)
 
 
 def test_cancel_signals_only_unreaped_group(
