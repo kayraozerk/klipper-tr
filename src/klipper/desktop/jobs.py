@@ -55,6 +55,9 @@ class Job(QObject):
         self.output_timer.timeout.connect(self._poll)
         self.cancel_timer = QTimer(self, singleShot=True)
         self.cancel_timer.timeout.connect(self._sweep)
+        self._reap_timer = QTimer(self, interval=100)
+        self._reap_timer.timeout.connect(self._reap_failed_processes)
+        self._pending_reap: list[subprocess.Popen[bytes]] = []
         self._queue: select.kqueue | None = None
         self.args: list[str] = []
         self.running = False
@@ -146,8 +149,12 @@ class Job(QObject):
             self._close_watcher()
         with suppress(OSError):
             self._signal(process, signal.SIGKILL)
-        with suppress(subprocess.TimeoutExpired):
+        try:
             process.wait(timeout=WATCH_FAILURE_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            self._pending_reap.append(process)
+            self._reap_timer.start()
+        self.process = None
         for pipe in (process.stdout, process.stderr):
             assert pipe is not None
             pipe.close()
@@ -157,6 +164,13 @@ class Job(QObject):
         self.error = str(error)
         self.line.emit(self.error)
         self._finish(1)
+
+    def _reap_failed_processes(self) -> None:
+        self._pending_reap = [
+            process for process in self._pending_reap if process.poll() is None
+        ]
+        if not self._pending_reap:
+            self._reap_timer.stop()
 
     def _exited(self, pid: int) -> bool:
         if self._queue is not None:

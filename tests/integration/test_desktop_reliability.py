@@ -207,6 +207,7 @@ def test_watcher_error_reports_failure_after_bounded_cleanup(
     killpg = Mock(side_effect=kill_error)
     if kill_error is not None:
         process.wait.side_effect = jobs.subprocess.TimeoutExpired("klipper", 0.1)
+        process.poll.side_effect = [None, 0]
     cleanup = Mock()
     cleanup.attach_mock(killpg, "killpg")
     cleanup.attach_mock(process.wait, "wait")
@@ -247,6 +248,13 @@ def test_watcher_error_reports_failure_after_bounded_cleanup(
     process.stderr.close.assert_called_once_with()
     if queue is not None:
         assert queue.close.call_count == (1 if operation in ("register", "read") else 0)
+    process.poll.assert_not_called()
+    if kill_error is not None:
+        assert job.process is None
+        assert job._pending_reap == [process] and job._reap_timer.isActive()
+        qtbot.waitUntil(lambda: not job._reap_timer.isActive(), timeout=1000)
+        assert process.poll.call_args_list == [call(), call()]
+        assert not job._pending_reap
 
 
 def test_cancel_signals_only_unreaped_group(
