@@ -50,16 +50,17 @@ _ADVICE = re.compile(
 )
 _CONTEXT_CUE = re.compile(r"^(?:evet|hayır|çünkü|bu yüzden|o yüzden)\b")
 _TITLES = {"bey", "hanım", "bay", "bayan", "dr", "prof", "dr.", "prof."}
-_NOT_NAME = frozenset(
+_OPENERS = frozenset(
     "siz biz ben sen o bu şu yani ama evet hayır şimdi peki işte hani bakın "
     "arkadaşlar beni seni sizi bizi sana size bize onlar bunlar şunlar bunu onu sizin bizim "
     "benim çünkü ve veya fakat ancak oysa dolayısıyla bugün dün sonuçta "
     "merhaba merhabalar selamlar lütfen ayrıca sonra öyle böyle sayın derken".split()
 )
-_KNOWN_NAME_STARTS = frozenset(
-    "ayşe birleşmiş cem istanbul mehmet orhan tülin yağmur".split()
+# Conservative given-name seeds for ambiguous initial capitals only.
+_GIVEN_NAMES = frozenset(
+    "abdullah ahmet ali ayşe ben cem elif fatih mehmet murat orhan özgür tülin yağmur".split()
 )
-_KNOWN_COMPOUND_NAMES = {("ben", "affleck"), ("boğaziçi", "üniversitesi")}
+_KNOWN_NAME_STARTS = _GIVEN_NAMES | {"birleşmiş", "boğaziçi", "istanbul"}
 _UPPER = "A-ZÇĞİÖŞÜÂÎÛ"
 _LOWER = "a-zçğıöşüâîû"
 _NAME_WORD = rf"(?:[{_UPPER}][{_LOWER}]+|[{_UPPER}]{{2,}}|[{_UPPER}]\.)"
@@ -147,32 +148,43 @@ def context_flags(text: str) -> Iterator[tuple[str, str]]:
         start, end = 0, len(parts)
         prefix = text[: match.start()].rstrip(' \t\n"“‘(«')
         sentence_start = not prefix or prefix.endswith((".", "?", "!", "…"))
-        has_suffix = _NAME_SUFFIX.match(text, match.end()) is not None
-        while (
-            start < end
-            and names[start] in _NOT_NAME
-            and not (start == end - 1 and has_suffix)
-            and names[start : start + 2] not in _KNOWN_COMPOUND_NAMES
+        # A short introductory interjection can precede the opening phrase.
+        if re.search(r"(?:^|[.?!…]\s*)\w+,$", prefix) and all(
+            word in _OPENERS for word in names
         ):
-            start += 1
-        while (
-            start < end
-            and not (end == len(parts) and has_suffix)
-            and names[end - 1] in _NOT_NAME
-        ):
-            end -= 1
-        first_end = match.start() + parts[0].end()
-        # Keep verified compounds intact even when a trailing discourse word was trimmed.
-        if (
-            start == 0
-            and start < end
-            and sentence_start
-            and not parts[0][0].isupper()
-            and text[first_end : first_end + 1] not in {"'", "’"}
-            and (end < len(parts) or names[0] not in _KNOWN_NAME_STARTS)
-            and names[:end] not in _KNOWN_COMPOUND_NAMES
-        ):
-            start += 1
+            continue
+        if sentence_start:
+            suffix = _NAME_SUFFIX.match(text, match.end())
+            while end and names[end - 1] in _OPENERS and not suffix:
+                end -= 1
+            if end and not parts[0][0].isupper():
+                if end == 1:
+                    if not suffix:
+                        continue
+                elif names[0] not in _KNOWN_NAME_STARTS:
+                    start = 1
+            while start < end and names[start] in _OPENERS:
+                remaining = end - start
+                if remaining == 1 and suffix:
+                    break
+                # Prefer a surname after ambiguous "Ben" unless a first-person
+                # past verb supports the pronoun reading ("Ben ... gittim").
+                if (
+                    names[start] in _GIVEN_NAMES
+                    and remaining == 2
+                    and not suffix
+                    and names[start + 1] not in _GIVEN_NAMES
+                    and (
+                        start > 0
+                        or not re.match(
+                            r"[^.!?…]*[dt][ıiuü]m(?=[.!?…]|$)", text[match.end() :]
+                        )
+                    )
+                ):
+                    break
+                start += 1
+            if start < end - 1 and _CONTINUATION.fullmatch(names[start]):
+                start += 1
         if start == end or all(name in _TITLES for name in names[start:end]):
             continue
         yield "kisi_kurum_adi", match[0][parts[start].start() : parts[end - 1].end()]
