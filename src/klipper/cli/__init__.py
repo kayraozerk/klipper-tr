@@ -8,6 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from klipper.domain import Range
+from klipper.errors import DOCTOR_TEXT, message
 from klipper.media import MediaError
 from klipper.media.doctor import CheckResult, doctor
 from klipper.render import cut
@@ -32,7 +33,8 @@ def _deep_checks() -> tuple[list[CheckResult], dict[str, object]]:
 
     reason = models.disabled_reason() or models.platform_reason()
     rows = models.status()
-    chosen = models.llm_for_memory(models.memory_gb())
+    memory = models.memory_gb()
+    chosen = models.llm_for_memory(memory)
     checks = []
     for row in [] if reason else rows:
         if not row.selected:
@@ -45,27 +47,29 @@ def _deep_checks() -> tuple[list[CheckResult], dict[str, object]]:
                 CheckResult(
                     name,
                     "warning",
-                    f"Not downloaded (~{row.spec.download_gb:.1f} GB, "
-                    f"{row.spec.license})",
-                    "Run klipper doctor --download-models once online; "
-                    "until then fast selection is used.",
+                    message(
+                        "doctor_model_missing",
+                        size=f"{row.spec.download_gb:.1f}".replace(".", ","),
+                        license=row.spec.license,
+                    ),
+                    message("doctor_model_install"),
                 )
             )
     if reason is None and chosen is None:
-        reason = f"bellek yetersiz ({models.memory_gb():.0f} GB; en az 8 GB gerekir)"
+        reason = message("deep_memory", gb=f"{memory:.0f}")
     if reason is None and not all(r.installed for r in rows if r.selected):
-        reason = "modeller indirilmemiş (klipper doctor --download-models)"
+        reason = message("doctor_deep_models_missing")
     if reason:
         checks.append(
             CheckResult(
                 "Deep analysis",
                 "warning",
-                f"Unavailable: {reason}",
-                "Fast selection is used instead.",
+                message("doctor_deep_unavailable", reason=reason),
+                message("doctor_deep_fallback"),
             )
         )
     else:
-        checks.append(CheckResult("Deep analysis", "ok", "Ready (offline)"))
+        checks.append(CheckResult("Deep analysis", "ok", message("doctor_deep_ready")))
     data = {
         "available": reason is None,
         "reason": reason,
@@ -88,7 +92,6 @@ def _deep_checks() -> tuple[list[CheckResult], dict[str, object]]:
 
 def _download_models(json_progress: bool) -> int:
     """Explicit, interruptible download of the pinned deep-analysis models."""
-    from klipper.errors import message
     from klipper.selection import models
 
     def report(text: str, **data: object) -> None:
@@ -148,21 +151,28 @@ def _run_doctor(json_progress: bool, download_models: bool = False) -> int:
         print(
             json.dumps(
                 dict(
-                    checks=[asdict(c) for c in checks],
+                    checks=[c.as_json() for c in checks],
                     model=DEFAULT_MODEL,
                     model_error=model_error,
                     offline=True,
                     font=load_style().font.path.is_file(),
                     deep_analysis=deep,
-                    deep_checks=[asdict(c) for c in deep_checks],
+                    deep_checks=[c.as_json() for c in deep_checks],
                 )
             )
         )
         return int(any(c.status == "error" for c in checks))
     checks = [*checks, *deep_checks]
-    rows = [("Check", "Status", "Details", "Solution")]
+    rows = [
+        tuple(DOCTOR_TEXT[key] for key in ("check", "status", "detail", "solution"))
+    ]
     rows.extend(
-        (check.name, check.status.upper(), check.detail, check.solution or "—")
+        (
+            check.label,
+            DOCTOR_TEXT[check.status],
+            check.detail,
+            check.solution or "—",
+        )
         for check in checks
     )
     widths = [max(map(len, column)) for column in zip(*rows, strict=True)]

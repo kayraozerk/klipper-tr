@@ -50,10 +50,23 @@ _ADVICE = re.compile(
 )
 _CONTEXT_CUE = re.compile(r"^(?:evet|hayır|çünkü|bu yüzden|o yüzden)\b")
 _TITLES = {"bey", "hanım", "bay", "bayan", "dr", "prof", "dr.", "prof."}
+_OPENERS = frozenset(
+    "siz biz ben sen o bu şu yani ama evet hayır şimdi peki işte hani bakın "
+    "arkadaşlar beni seni sizi bizi sana size bize onlar bunlar şunlar bunu onu sizin bizim "
+    "benim çünkü ve veya fakat ancak oysa dolayısıyla bugün dün sonuçta "
+    "merhaba merhabalar selamlar lütfen ayrıca sonra öyle böyle sayın derken".split()
+)
+# Conservative given-name seeds for ambiguous initial capitals only.
+_GIVEN_NAMES = frozenset(
+    "abdullah ahmet ali ayşe cem elif fatih mehmet murat orhan özgür tülin yağmur".split()
+)
+_PLACE_OR_INSTITUTION_STARTS = {"birleşmiş", "boğaziçi", "istanbul"}
+_KNOWN_NAME_STARTS = _GIVEN_NAMES | _PLACE_OR_INSTITUTION_STARTS
 _UPPER = "A-ZÇĞİÖŞÜÂÎÛ"
 _LOWER = "a-zçğıöşüâîû"
 _NAME_WORD = rf"(?:[{_UPPER}][{_LOWER}]+|[{_UPPER}]{{2,}}|[{_UPPER}]\.)"
 _NAME = re.compile(rf"(?<!\w){_NAME_WORD}(?:[^\S\n]+{_NAME_WORD})*(?!\w)")
+_NAME_SUFFIX = re.compile(rf"['’][{_LOWER}]")
 _CONNECTOR = re.compile(
     r"^(?:ama|ve|çünkü|yani|bu yüzden|o yüzden|fakat|ancak|oysa|veya|ya da|dolayısıyla)\b"
 )
@@ -131,17 +144,52 @@ def opening_context_cue(text: str) -> str | None:
 def context_flags(text: str) -> Iterator[tuple[str, str]]:
     """Yield warning kinds with the original matched text."""
     for match in _NAME.finditer(text):
-        name = match[0]
+        parts = list(re.finditer(r"\S+", match[0]))
+        names = tuple(_lower(part[0]) for part in parts)
+        start, end = 0, len(parts)
         prefix = text[: match.start()].rstrip(' \t\n"“‘(«')
-        if not prefix or prefix.endswith((".", "?", "!", "…")):
-            first, *rest = name.split(maxsplit=1)
-            if not first.isupper():
-                if not rest:
-                    continue
-                name = rest[0]
-        if all(_lower(part) in _TITLES for part in name.split()):
+        sentence_start = not prefix or prefix.endswith((".", "?", "!", "…"))
+        # A short introductory interjection can precede the opening phrase.
+        if re.search(r"(?:^|[.?!…]\s*)\w+,$", prefix) and all(
+            word in _OPENERS for word in names
+        ):
             continue
-        yield "kisi_kurum_adi", name
+        if sentence_start:
+            if names[0] in _OPENERS:
+                start = 1
+            elif not parts[0][0].isupper():
+                if end == 1:
+                    if not _NAME_SUFFIX.match(text, match.end()):
+                        continue
+                elif names[0] not in _KNOWN_NAME_STARTS:
+                    start = 1
+            # A bare discourse fragment ("Toplantıda Siz") is not a name.
+            # An apostrophe still identifies standalone proper nouns ("Dün Ben’i").
+            if (
+                end == 2
+                and not parts[0][0].isupper()
+                and names[1] in _OPENERS
+                and not _NAME_SUFFIX.match(text, match.end())
+            ):
+                continue
+            if start < end - 1 and names[start] in {"neden", "niye"}:
+                start += 1
+            # Keep greetings and transitions outside institution names.
+            if (
+                end > 1
+                and names[-1] in {"merhabalar", "şimdi"}
+                and (parts[0][0].isupper() or names[-2] == "üniversitesi")
+            ):
+                end -= 1
+        if (
+            start < end - 1
+            and names[start] == "ben"
+            and names[start + 1] in _PLACE_OR_INSTITUTION_STARTS
+        ):
+            start += 1
+        if start == end or all(name in _TITLES for name in names[start:end]):
+            continue
+        yield "kisi_kurum_adi", match[0][parts[start].start() : parts[end - 1].end()]
     matches = list(_WORD.finditer(text))
     words = [_lower(match[0]) for match in matches]
     for index, match in enumerate(matches):

@@ -80,7 +80,7 @@ Pencerenin üstünde **Ana Menü · Adaylar · Düzenle · Klipler** sekmeleri, 
 4. **Klipler** ekranında her klibi seçip oynatın. Otomatik akış klipleri kendi onaylar. Paylaşmadan önce özellikle özel adları, sayıları ve olumsuz ifadeleri kontrol edin. Ekran kayıt yerini gösterir; **Finder'da göster** videoyu, SRT altyazısını ve JSON makbuzunu bulur.
 5. Hiç klip çıkmazsa **Adaylar** ekranında nedenleri okuyun. Önceki bir çalışmaya **Son projeler** listesinden veya **Mevcut projeyi aç…** düğmesinden dönebilirsiniz. Klasörde `project.json` bulunmalıdır.
 
-**Kayıt yeri önceliği:** bu video için seçilen klasör → `KLIPPER_OUTPUT_DIR` ortam değişkeni → **Ayarlar**'da kaydedilen çıktı klasörü → varsayılan (depo içindeki `çıktılar/<video adı>/`, depo yoksa `~/Movies/Klipper`). Masaüstü kayıtlı tercihi terminale `--out` olarak geçirir, böylece iki yüzey aynı klasörü kullanır.
+**Kayıt yeri önceliği:** bu video için seçilen klasör → `KLIPPER_OUTPUT_DIR` ortam değişkeni → **Ayarlar**'da kaydedilen çıktı klasörü → varsayılan. Kaynak koddan çalıştırdığınızda varsayılan, komutu hangi klasörden başlattığınızdan bağımsız olarak Klipper kod klasöründeki `çıktılar/<video adı>/` dizinidir. Masaüstü kayıtlı tercihi terminale `--out` olarak geçirir, böylece iki yüzey aynı klasörü kullanır.
 
 **⚙ Ayarlar** (⌘,): çıktı klasörü, varsayılan klip sınırı (Otomatik veya bir sayı), varsayılan hassasiyet ve yeni videolarda kullanım izninin işaretli gelip gelmeyeceği. Ayarlar yalnız yeni çalıştırmaların başlangıç değerleridir; Hazırla panelinde her video için değiştirilebilir.
 
@@ -154,7 +154,7 @@ uv run klipper auto ~/Desktop/video.mp4
 
 Klipper sırasıyla projeyi hazırlar, konuşmayı yazıya döker, en iyi anları önerir ve her biri için altyazılı klip üretir. Aynı bilgisayarda, internet olmadan çalışır. Kısa bir röportaj birkaç on saniye sürer; uzun kayıtlar daha uzun sürer. Aynı kayıt ve ses izi için yeniden çalıştırdığınızda Klipper dili tekrar kontrol eder ve uyumlu dökümü önbellekten okur.
 
-**Çıktılar nereye gider?** Varsayılan çıktı kökü deponun içindeki `çıktılar/` klasörüdür. Örneğin `Şehir Röportajı.mp4` için `çıktılar/Şehir Röportajı/` açılır. Türkçe harfler ve boşluklar korunur. Uzantı ile dosya adında kullanılamayan karakterler çıkarılır. `project.json`, döküm, önbellek ve provalar video klasörünün içindeki gizli `.klipper/` dizininde tutulur. Çıktı kökünü `--out` veya `KLIPPER_OUTPUT_DIR` ile ayarlayabilirsiniz. Depo bulunamazsa varsayılan `~/Movies/Klipper` olur.
+**Çıktılar nereye gider?** Kaynak koddan çalıştırırken Klipper, kod klasöründe `çıktılar/<video adı>/` dizinini açar. Örneğin `Şehir Röportajı.mp4` için `çıktılar/Şehir Röportajı/` açılır. Türkçe harfler ve boşluklar korunur. Uzantı ile dosya adında kullanılamayan karakterler çıkarılır. `project.json`, döküm, önbellek ve provalar video klasörünün içindeki gizli `.klipper/` dizininde tutulur. Çıktı kökünü `--out` veya `KLIPPER_OUTPUT_DIR` ile ayarlayabilirsiniz. Git deposu dışında kurulu bu sürüm, varsayılan çıktı kökü olarak `~/Movies/Klipper` kullanır.
 
 Her klip için üç dosya oluşur. İlk klibin dosyaları `c1.mp4`, `c1.srt` ve `c1.json` adını alır. Sonraki klipler `c2`, `c3`… ile devam eder; numara klibin konuşmadaki sırasıdır.
 
@@ -181,16 +181,13 @@ Tekrar döngüleri, bilinen kalıplar ve İngilizce görünen cümleler adaylard
 İş bitince şuna benzer bir tablo görürsünüz:
 
 ```text
-Aday  Zaman                         Puan  Uyarılar     Çıktı
-1     00:00:12.000–00:00:58.000      6    olumsuzluk×1  c1.mp4
+Aday  Zaman                         Güç    Uyarılar      Çıktı
+1     00:00:12.000–00:00:58.000      Güçlü  olumsuzluk×1  c1.mp4
 ```
 
 - **Aday**: önerilen klibin sırası. En iyi öneri 1'dir.
-- **Süre**: klibin kaydın neresinde olduğu (saat:dakika:saniye).
-- **Puan**: önerinin kural tabanlı puanı. Yüksek olan daha iyi bir aday demektir; kesin kalite ölçüsü değildir.
-  - `Konu eşleşmesi +3`, `Bölüm başlangıcı +2`, `Bölüm sonu +1`, `Selamlama veya kapanış -1`
-  - **Bilgi yoğunluğu** (“20 dakika”, “ekranı kapatın”, “çünkü”) · 1/5 (%20) → +1 · 2/5 (%40) → +2 · 5/5 (%100) → +2
-  - **Uyarılar** · `Tavsiye (kalkın) +0`, `Olumsuzluk (değil) +0`, `Soru eksik (Neden?) +0`, `Kişi veya kurum adı (Ayşe Hanım) +0`
+- **Zaman**: klibin kayıttaki başlangıcı ve bitişi (saat:dakika:saniye).
+- **Güç**: Seçici eşiğine ulaşan aday Güçlü, Dengeli eşiğine ulaşan aday Orta, bu eşiğin altında kalan aday Zayıf olarak görünür. Masaüstünde sayısal güven puanını araç ipucunda görebilirsiniz. Eski ölçekle kaydedilen adayların gücü `—` olarak görünür.
 - **Uyarılar**: izlerken dikkat etmeniz gereken noktalar:
   - *Olumsuzluk*: cümlede "değil", "yok", "hayır" gibi bir olumsuzluk var. Klip bağlamdan kopunca anlam tersine dönebilir.
   - *Tavsiye*: konuşmacı bir öneri veriyor ("şunu yapın"). Tavsiye olarak paylaşılması sorumluluk doğurabilir.

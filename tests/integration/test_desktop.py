@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import shlex
 from pathlib import Path
 
 import pytest
@@ -14,17 +15,25 @@ pytest.importorskip("pytestqt")
 import hashlib
 
 from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtWidgets import QCheckBox, QComboBox, QDialog, QLabel, QPushButton
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QLabel,
+    QListView,
+    QPushButton,
+)
 from pytestqt.qtbot import QtBot
 
 from klipper import store
 from klipper.application import editing
+from klipper.captions.style import available_styles
 from klipper.cli import build_parser
 from klipper.desktop import strings as tr
 from klipper.desktop.forms import Form, Tools, registry
 from klipper.desktop.jobs import Job
 from klipper.desktop.window import Window
-from klipper.domain import CandidateFlag, Range
+from klipper.domain import CandidateFlag, Project, Range
 
 
 def test_forms_cover_every_option(qtbot: QtBot) -> None:
@@ -39,7 +48,10 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
     for name, sub in commands.choices.items():
         form = tools.forms[name]
         for action in sub._actions:
-            if isinstance(action, argparse._HelpAction):
+            if (
+                isinstance(action, argparse._HelpAction)
+                or action.help == argparse.SUPPRESS
+            ):
                 continue
             assert action.dest in form.fields
             assert form.fields[action.dest].objectName() == action.dest
@@ -48,127 +60,134 @@ def test_forms_cover_every_option(qtbot: QtBot) -> None:
             )
 
 
-@pytest.mark.parametrize(
-    "example",
+EXAMPLES = [
+    ["gui"],
+    ["doctor", "--json-progress"],
     [
-        ["gui"],
-        ["doctor", "--json-progress"],
-        [
-            "cut",
-            "a b.mp4",
-            "--start",
-            "2.5",
-            "--end",
-            "8",
-            "--audio-track",
-            "1",
-            "--output",
-            "out.mp4",
-        ],
-        ["transcribe", "p", "--force", "--json-progress"],
-        ["proof", "p", "--quick"],
-        ["approve", "p", "--revision", "4"],
-        ["export", "p", "--output-dir", "a b"],
-        [
-            "init",
-            "s",
-            "--section",
-            "1:00-2:10",
-            "--use-permission",
-            "--no-demo-permission",
-        ],
-        ["suggest", "p", "--json-progress"],
-        [
-            "review",
-            "p",
-            "2",
-            "--no-include-question",
-            "--context",
-            "9",
-            "--at",
-            "4",
-            "--select-only",
-            "--style",
-            "sade",
-        ],
-        ["review", "p"],
-        [
-            "edit",
-            "p",
-            "2",
-            "--start",
-            "12.5",
-            "--end",
-            "50",
-            "--snap",
-            "sentence",
-            "--start-word",
-            "-1",
-            "--end-word",
-            "2",
-            "--cue",
-            "3",
-            "--text",
-            "Yeni metin",
-            "--split",
-            "--split-at",
-            "2",
-            "--merge",
-            "--reset-captions",
-            "--style",
-            "sade",
-            "--frame",
-            "crop",
-            "--crop",
-            "0.3,0,0.3164,1",
-            "--protect",
-            "0.1,0.1,0.2,0.2",
-            "--clear-protect",
-            "--add-term",
-            "Ad Soyad",
-            "--json-progress",
-        ],
-        ["export", "p", "--dry-run"],
-        [
-            "measure",
-            "p",
-            "--used",
-            "no",
-            "--edits",
-            "0",
-            "--active-min",
-            "1.5",
-            "--total-min",
-            "2",
-            "--method",
-            "manual",
-            "--candidate",
-            "c1",
-        ],
-        [
-            "auto",
-            "s",
-            "--out",
-            "o",
-            "--fresh",
-            "--yes",
-            "--no-use-permission",
-            "--demo-permission",
-            "--max",
-            "2",
-            "--sensitivity",
-            "selective",
-            "--json-progress",
-            "--model",
-            "local",
-        ],
-        # Empty limit field: no --max flag, i.e. automatic.
-        ["auto", "s", "--no-use-permission", "--no-demo-permission"],
-        ["suggest", "p", "--max", "10", "--sensitivity", "generous"],
-        ["bench", "s", "--max", "1", "--model", "small"],
-        ["bench", "s", "--max", "999"],
+        "cut",
+        "a b.mp4",
+        "--start",
+        "2.5",
+        "--end",
+        "8",
+        "--audio-track",
+        "1",
+        "--output",
+        "out.mp4",
     ],
-)
+    ["transcribe", "p", "--force", "--json-progress"],
+    ["proof", "p", "--quick"],
+    ["approve", "p", "--revision", "4"],
+    ["export", "p", "--output-dir", "a b"],
+    [
+        "init",
+        "s",
+        "--section",
+        "1:00-2:10",
+        "--use-permission",
+        "--no-demo-permission",
+    ],
+    ["suggest", "p", "--json-progress"],
+    [
+        "review",
+        "p",
+        "2",
+        "--no-include-question",
+        "--context",
+        "9",
+        "--at",
+        "4",
+        "--select-only",
+        "--style",
+        "sade",
+    ],
+    ["review", "p"],
+    [
+        "edit",
+        "p",
+        "2",
+        "--start",
+        "12.5",
+        "--end",
+        "50",
+        "--snap",
+        "sentence",
+        "--start-word",
+        "-1",
+        "--end-word",
+        "2",
+        "--replace",
+        "eski metin",
+        "yeni metin",
+        "--cue",
+        "3",
+        "--text",
+        "Yeni metin",
+        "--split",
+        "--split-at",
+        "2",
+        "--merge",
+        "--reset-captions",
+        "--style",
+        "sade",
+        "--frame",
+        "crop",
+        "--crop",
+        "0.3,0,0.3164,1",
+        "--protect",
+        "0.1,0.1,0.2,0.2",
+        "--clear-protect",
+        "--add-term",
+        "Ad Soyad",
+        "--json-progress",
+    ],
+    ["export", "p", "--dry-run"],
+    [
+        "measure",
+        "p",
+        "--used",
+        "no",
+        "--edits",
+        "0",
+        "--active-min",
+        "1.5",
+        "--total-min",
+        "2",
+        "--method",
+        "manual",
+        "--candidate",
+        "c1",
+    ],
+    [
+        "auto",
+        "s",
+        "--out",
+        "o",
+        "--fresh",
+        "--yes",
+        "--no-use-permission",
+        "--demo-permission",
+        "--max",
+        "2",
+        "--sensitivity",
+        "selective",
+        "--json-progress",
+        "--model",
+        "local",
+    ],
+    # Empty limit field: no --max flag, i.e. automatic.
+    ["auto", "s", "--no-use-permission", "--no-demo-permission"],
+    ["suggest", "p", "--max", "10", "--sensitivity", "generous"],
+    ["bench", "s", "--max", "1", "--model", "small"],
+    ["bench", "s", "--max", "999"],
+]
+
+
+def test_argv_examples_cover_every_subcommand() -> None:
+    assert set(registry(build_parser())) == {example[0] for example in EXAMPLES}
+
+
+@pytest.mark.parametrize("example", EXAMPLES)
 def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
     parser = build_parser()
     name, *tokens = example
@@ -183,7 +202,12 @@ def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
             if isinstance(field, QCheckBox):
                 field.setChecked(not flag.startswith("--no-"))
                 continue
-            value = tokens[tokens.index(flag) + 1]
+            start = tokens.index(flag) + 1
+            value = (
+                shlex.join(tokens[start : start + action.nargs])
+                if isinstance(action.nargs, int)
+                else tokens[start]
+            )
         else:
             if not tokens:
                 continue
@@ -192,7 +216,6 @@ def test_argv_round_trip(qtbot: QtBot, example: list[str]) -> None:
             field.setCurrentIndex(field.findData(value))
         else:
             field.setText(value)
-    assert form.arguments() == example
     assert parser.parse_args(form.arguments()) == parser.parse_args(example)
 
 
@@ -204,16 +227,86 @@ def test_repeated_option(qtbot: QtBot) -> None:
     form.fields["project"].setText("p")
     form.fields["protect"].setText("0.1,0.1,0.2,0.2 0.5,0.5,0.1,0.1")
     argv = form.arguments()
-    assert argv[-4:] == [
-        "--protect",
-        "0.1,0.1,0.2,0.2",
-        "--protect",
-        "0.5,0.5,0.1,0.1",
+    assert argv[-2:] == [
+        "--protect=0.1,0.1,0.2,0.2",
+        "--protect=0.5,0.5,0.1,0.1",
     ]
     assert len(parser.parse_args(argv).protect) == 2
     form.fields["protect"].setText("0.1,0.1,0.2")
     with pytest.raises(ValueError):
         form.arguments()
+
+
+def test_form_preserves_values_starting_with_a_dash(qtbot: QtBot) -> None:
+    parser = build_parser()
+    form = Form("cut", registry(parser)["cut"])
+    qtbot.addWidget(form)
+    form.fields["source"].setText("-source.mp4")
+    form.fields["start"].setText("0")
+    form.fields["end"].setText("1")
+    form.fields["output"].setText("-my clip.mp4")
+    argv = form.arguments()
+    assert argv[1] == "./-source.mp4"
+    assert "--output=-my clip.mp4" in argv
+    parsed = parser.parse_args(argv)
+    assert parsed.source == Path("-source.mp4")
+    assert parsed.output == Path("-my clip.mp4")
+
+    form = Form("edit", registry(parser)["edit"])
+    qtbot.addWidget(form)
+    form.fields["project"].setText("p")
+    form.fields["start_word"].setText("-5")
+    form.fields["text"].setText("--başlık")
+    argv = form.arguments()
+    assert "--start-word=-5" in argv
+    assert "--text=--başlık" in argv
+    parsed = parser.parse_args(argv)
+    assert (parsed.start_word, parsed.text) == (-5, "--başlık")
+
+
+@pytest.mark.parametrize(
+    ("find", "replacement"),
+    [("eski", "-yeni"), ("--cue", "yeni metin"), ("-eski", "--"), ("-eski", "")],
+)
+def test_replacement_preserves_dash_prefixed_values(
+    window: Window, monkeypatch: pytest.MonkeyPatch, find: str, replacement: str
+) -> None:
+    parser = build_parser()
+    form = window.tools.forms["edit"]
+    form.fields["project"].setText("p")
+    form.fields["replace"].setText(shlex.join([find, replacement]))
+    assert parser.parse_args(form.arguments()).replace == [find, replacement]
+
+    editor = window.editor
+    editor.find.setText(find)
+    editor.replacement.setText(replacement)
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        editor, "edit", lambda *args: calls.append(["edit", "p", *args])
+    )
+    editor.replace_all()
+    assert parser.parse_args(calls[0]).replace == [find, replacement]
+
+
+def test_bare_double_dash_shows_validation_in_desktop(
+    window: Window, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tools = window.tools
+    tools.combo.setCurrentIndex(tools.combo.findData("edit"))
+    form = tools.forms["edit"]
+    form.fields["project"].setText("p")
+    form.fields["text"].setText("--")
+    expected = tr.DASH_SEPARATOR.format(field=tr.FIELDS["text"])
+    with pytest.raises(ValueError, match=expected):
+        tools.command_line()
+
+    editor = window.editor
+    editor.text.setPlainText("--")
+    monkeypatch.setattr(editor, "_cue", lambda: "1")
+    messages: list[str] = []
+    editor.message.connect(messages.append)
+    editor.set_text()
+    assert messages == [expected]
 
 
 def test_future_command(qtbot: QtBot) -> None:
@@ -230,10 +323,8 @@ def test_future_command(qtbot: QtBot) -> None:
     assert form.arguments() == [
         "future",
         "--allow-language-mismatch",
-        "--scale",
-        "1.5",
-        "--color",
-        "blue",
+        "--scale=1.5",
+        "--color=blue",
     ]
 
 
@@ -1003,8 +1094,8 @@ def test_progress_names_the_phase_and_time_left(
     assert window.stage_text({"stage": "suggest"}) == "Ana fikirler aranıyor…"
 
 
-def test_reasons_read_as_plain_turkish(tmp_path: Path) -> None:
-    from klipper.desktop.review import ideas, strength, why
+def test_reasons_read_as_plain_turkish() -> None:
+    from klipper.desktop.review import why
 
     assert why(
         ["Temiz başlangıç +1", "Konu eşleşmesi +3", "Soru eksik (neden) +0", "x -1"]
@@ -1012,14 +1103,105 @@ def test_reasons_read_as_plain_turkish(tmp_path: Path) -> None:
     assert why(["Güven 0,82", "Anahtar cümle: “a”", "Hikâye veya anekdot"]) == [
         "✓  Hikâye veya anekdot"
     ]
-    assert strength(0.82) == "●●●●○" and strength(9) == "●●●●●"
+
+
+def test_review_displays_strength_without_exposing_legacy_points(
+    window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    review = window.review
+    monkeypatch.setattr(review, "replay", lambda: None)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "project.json"
+    project = Project.model_validate_json(fixture.read_bytes())
+    candidate = project.candidates[0]
+    candidate.score = 7
     cache = tmp_path / "cache" / "selection.json"
     cache.parent.mkdir()
     cache.write_text(
-        json.dumps({"version": 1, "candidates": [{"id": "c", "title": "Faiz"}]})
+        json.dumps(
+            {
+                "version": 1,
+                "selector": "deep",
+                "candidates": [{"id": candidate.id, "title": "Uzun başlık " * 35}],
+            }
+        ),
+        encoding="utf-8",
     )
-    assert ideas(tmp_path) == {"c": "Faiz"}
-    assert ideas(tmp_path / "none") == {}
+    review.open(tmp_path, project, [])
+    assert "Uzun başlık" in review.items.item(0).text()
+    assert review.items.wordWrap()
+    assert (
+        review.items.horizontalScrollBarPolicy()
+        == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+    )
+    assert review.items.verticalScrollMode() == QListView.ScrollMode.ScrollPerPixel
+    assert review.items.resizeMode() == QListView.ResizeMode.Adjust
+    assert "Güç —" in review.details.toPlainText()
+    assert review.details.toolTip() == "eski ölçek"
+    assert candidate.score == 7
+
+    candidate.score = 0.72
+    review.open(tmp_path, project, [])
+    assert "Güç Orta ●●●●○" in review.details.toPlainText()
+    assert review.details.toolTip() == "Puan 0,72"
+    assert "0,72" not in review.details.toPlainText()
+
+
+@pytest.mark.parametrize(
+    ("metadata", "score", "label", "tooltip"),
+    [
+        (None, 0, "—", "eski ölçek"),
+        ({"version": 1}, 1, "—", "eski ölçek"),
+        ({"version": 1}, -1, "—", "eski ölçek"),
+        ({"version": 1, "selector": []}, 0.72, "Güçlü", "Puan 0,72"),
+        ({"version": 1, "selector": "rules"}, 1, "Güçlü", "Puan 1,00"),
+    ],
+)
+def test_review_handles_missing_and_invalid_selector_metadata(
+    window: Window,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    metadata: dict[str, object] | None,
+    score: float,
+    label: str,
+    tooltip: str,
+) -> None:
+    review = window.review
+    monkeypatch.setattr(review, "replay", lambda: None)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "project.json"
+    project = Project.model_validate_json(fixture.read_bytes())
+    candidate = project.candidates[0]
+    candidate.score = score
+    if metadata is not None:
+        cache = tmp_path / "cache" / "selection.json"
+        cache.parent.mkdir()
+        cache.write_text(json.dumps(metadata), encoding="utf-8")
+    review.open(tmp_path, project, [])
+    assert f"Güç {label}" in review.details.toPlainText()
+    assert review.details.toolTip() == tooltip
+    assert review.items.item(0).toolTip() == tooltip
+    assert candidate.score == score
+
+
+def test_review_discovers_user_template_and_reads_its_loudness(
+    window: Window, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from klipper.desktop.review import fill_templates
+
+    styles = tmp_path / "settings" / "sablonlar"
+    styles.mkdir(parents=True, exist_ok=True)
+    original = available_styles()["reels"].read_text(encoding="utf-8")
+    (styles / "custom.yaml").write_text(
+        original.replace("lufs: -14", "lufs: -19"), encoding="utf-8"
+    )
+    review = window.review
+    monkeypatch.setattr(review, "replay", lambda: None)
+    fixture = Path(__file__).resolve().parents[1] / "fixtures" / "project.json"
+    review.open(tmp_path, Project.model_validate_json(fixture.read_bytes()), [])
+    fill_templates(review.style_box, "custom")
+    assert review.style_box.currentData() == "custom"
+    assert "−19 LUFS" in review.format.toolTip()
+    review.style_box.setCurrentIndex(review.style_box.findData("reels"))
+    assert "−14 LUFS" in review.format.toolTip()
 
 
 def test_deep_fallback_is_shown_after_the_run(
