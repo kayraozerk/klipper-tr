@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- The desktop cancellation PID reuse race documented in 1.1.0 is fixed. Cancellation signals the entire job group even if the CLI exits early and reserves the leader's PID until the final signal.
+
 ## [1.1.1] - 2026-12-22
 
 ### Fixed
@@ -25,7 +29,6 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Known limitations
 
 - Deep analysis does not yet meet the v1.1 quality targets on the evaluation set (Dengeli, confirmed arguments: precision 0.62, weighted coverage 0.46, truncated 0.22; targets 0.75 / 0.70 / 0.10). It is clearly more precise than the rule path outside the development recording, but the single global pass lists only 6–10 arguments per talk. It adds about 3 minutes for a 21-minute talk on an M2 (16 GB) with a 5.8 GB peak.
-
 - Cancelling a desktop job signals the recorded members of the job's own session after checking their start time; on macOS there is no process handle API, so a PID reused in the microseconds between that check and the signal cannot be ruled out entirely.
 
 ### Added
@@ -60,7 +63,6 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Clip length is 15–90 s by preference and at most 180 s; a clip longer than 90 s is chosen only when the argument's setup and conclusion need it and says why ("Uzun (…)"). Editing, review, proof and export enforce the 180 s ceiling.
 - **Breaking for scripts:** `klipper auto` now defaults to `--no-use-permission`, like the desktop app. Add `--use-permission` to existing scripts that relied on the old default.
 - Resuming `auto` matches exports by candidate ID and the current edit's render key (range, captions, framing). Stale exports count toward the render budget. Active and parked edits stay available for review by ID at every limit.
-
 - Interface copy rewritten from one catalogue (`desktop/strings.py`) after the A report's glossary: video (not kayıt), konuşma metni (not döküm), taslak / tam kalite (not prova), Tamamını göster / Kırp (9:16), düzenleme no. (revision shown only as a tooltip), Ele/Elendi, sentence case and no shortcut in button text. The intro no longer says "en fazla üç".
 - CLI errors that leaked English (proof, approval, recipe, candidate, model, media, store) are now Turkish catalogue texts; argparse value errors are Turkish. Tests check codes instead of English wording.
 
