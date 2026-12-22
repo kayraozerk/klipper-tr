@@ -88,7 +88,7 @@ class RenderSpec:
         if self.target_lufs is None:
             del payload["target_lufs"]
         else:
-            payload["normalization"] = f"loudnorm-2pass-checked-v2:TP={TRUE_PEAK}"
+            payload["normalization"] = f"loudnorm-2pass-checked-v3:TP={TRUE_PEAK}"
         # macOS may hand the same path to another process in decomposed form.
         payload["source"] = normalize("NFC", str(self.source))
         if self.vf_extra is not None:
@@ -102,8 +102,8 @@ def _seconds(milliseconds: int) -> str:
     return f"{milliseconds // 1000}.{milliseconds % 1000:03}"
 
 
-def _loudnorm(target: float) -> str:
-    return f"loudnorm=I={target}:TP={TRUE_PEAK}:LRA={LOUDNESS_RANGE}"
+def _loudnorm(target: float, ceiling: float = TRUE_PEAK) -> str:
+    return f"loudnorm=I={target}:TP={ceiling:.2f}:LRA={LOUDNESS_RANGE}"
 
 
 def _measure(inputs: list[str], stream: int, chain: str, target: float) -> dict:
@@ -149,16 +149,18 @@ def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
 
     The second pass runs in linear mode when the gain keeps the true peak under
     the limit; otherwise FFmpeg falls back to its dynamic mode, whose limiter
-    lands about 1 LU low on speech. A check of that result corrects the offset.
+    can land about 1 LU low on speech. The limiter runs at 192 kHz, and
+    resampling to 48 kHz can raise the true peak. Check the 48 kHz output to
+    correct the loudness offset and lower the limiter ceiling as needed.
     """
     measured = _measure(inputs, stream, trim, target)
     # Silence and very short intervals have no finite integrated loudness.
     if not all(map(math.isfinite, measured.values())):
         return trim
 
-    def apply(offset: float) -> str:
+    def apply(offset: float, ceiling: float) -> str:
         return (
-            f"{trim},{_loudnorm(target)}"
+            f"{trim},{_loudnorm(target, ceiling)}"
             f":measured_I={measured['input_i']}:measured_TP={measured['input_tp']}"
             f":measured_LRA={measured['input_lra']}"
             f":measured_thresh={measured['input_thresh']}"
@@ -166,10 +168,34 @@ def _normalize(inputs: list[str], stream: int, trim: str, target: float) -> str:
         )
 
     offset = measured["target_offset"]
-    result = _measure(inputs, stream, apply(offset), target)["input_i"]
-    if math.isfinite(result) and abs(target - result) > 0.2:
-        offset += max(-3.0, min(3.0, target - result))
-    return apply(offset)
+    ceiling = TRUE_PEAK
+    initial = apply(offset, ceiling)
+    checked = _measure(inputs, stream, initial, target)
+    peak = checked["input_tp"]
+    error = target - checked["input_i"]
+    if math.isfinite(error) and abs(error) > 0.2:
+        offset += max(-3.0, min(3.0, error))
+    if math.isfinite(peak) and peak > TRUE_PEAK:
+        ceiling = max(-4.0, ceiling - (peak - TRUE_PEAK) - 0.1)
+
+    corrected = apply(offset, ceiling)
+    if corrected == initial:
+        return initial
+
+    # The offset can change the peak, and a lower ceiling can cost loudness.
+    # Verify once and use gain on the measured 48 kHz signal for any final trim.
+    verified = _measure(inputs, stream, corrected, target)
+    headroom = TRUE_PEAK - verified["input_tp"]
+    if not math.isfinite(headroom):
+        return corrected
+    error = target - verified["input_i"]
+    gain = 0.0
+    if ceiling < TRUE_PEAK and math.isfinite(error) and abs(error) > 0.2:
+        gain = max(-3.0, min(3.0, error))
+    gain = round(min(gain, headroom), 2)
+    if gain:
+        return f"{corrected},volume={gain:.2f}dB"
+    return corrected
 
 
 def _picture(spec: "RenderSpec") -> str:

@@ -1,11 +1,15 @@
 import errno
+import hashlib
+import json
 import os
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
+from unicodedata import normalize
 
 import pytest
 
 from klipper.domain import Range
+from klipper.media import _cut
 from klipper.render import RenderSpec, _publish
 
 
@@ -66,3 +70,84 @@ def test_render_key_covers_recipe(tmp_path: Path) -> None:
         replace(spec, vf_extra="ass=clip.ass:fontsdir=fonts"),
     ]
     assert len({item.render_key for item in [spec, *variants]}) == len(variants) + 1
+
+
+def test_render_key_invalidates_v2_loudnorm_receipts(tmp_path: Path) -> None:
+    spec = RenderSpec(
+        tmp_path / "input.mp4", Range(start_ms=200, end_ms=1500), target_lufs=-14
+    )
+    old_recipe = asdict(spec)
+    del old_recipe["crop"], old_recipe["display"], old_recipe["pad"]
+    old_recipe["source"] = normalize("NFC", str(spec.source))
+    old_recipe["range"] = spec.range.model_dump()
+    old_recipe["normalization"] = "loudnorm-2pass-checked-v2:TP=-1.5"
+    encoded = json.dumps(old_recipe, sort_keys=True, separators=(",", ":")).encode()
+    assert spec.render_key != hashlib.sha256(encoded).hexdigest()
+    current = encoded.replace(
+        b"loudnorm-2pass-checked-v2", b"loudnorm-2pass-checked-v3"
+    )
+    assert spec.render_key == hashlib.sha256(current).hexdigest()
+
+
+@pytest.mark.parametrize(
+    (
+        "checked_lufs",
+        "checked_peak",
+        "verified_lufs",
+        "verified_peak",
+        "ceiling",
+        "offset",
+        "passes",
+        "gain",
+    ),
+    [
+        (-14.0, -1.6, -14.0, -1.6, -1.5, 0.0, 2, ""),
+        (-15.0, -1.0, -15.1, -1.6, -2.1, 1.0, 3, ",volume=0.10dB"),
+        (-14.0, -1.0, -14.0, -1.6, -2.1, 0.0, 3, ""),
+        (-14.0, -1.0, -14.0, -1.49, -2.1, 0.0, 3, ",volume=-0.01dB"),
+        (-15.0, -1.6, -14.0, -1.2, -1.5, 1.0, 3, ",volume=-0.30dB"),
+        (-14.0, 1.5, -14.0, -1.2, -4.0, 0.0, 3, ",volume=-0.30dB"),
+    ],
+)
+def test_normalize_corrects_true_peak(
+    monkeypatch: pytest.MonkeyPatch,
+    checked_lufs: float,
+    checked_peak: float,
+    verified_lufs: float,
+    verified_peak: float,
+    ceiling: float,
+    offset: float,
+    passes: int,
+    gain: str,
+) -> None:
+    trim = "atrim=start=1:end=13"
+    reports = iter(
+        [
+            {
+                "input_i": -25.0,
+                "input_tp": -10.0,
+                "input_lra": 3.0,
+                "input_thresh": -35.0,
+                "target_offset": 0.0,
+            },
+            {"input_i": checked_lufs, "input_tp": checked_peak},
+            {"input_i": verified_lufs, "input_tp": verified_peak},
+        ]
+    )
+    chains = []
+
+    def measure(inputs: list[str], stream: int, chain: str, target: float) -> dict:
+        chains.append(chain)
+        return next(reports)
+
+    monkeypatch.setattr(_cut, "_measure", measure)
+    chain = _cut._normalize([], 0, trim, -14)
+
+    assert len(chains) == passes
+    assert chains[0] == trim
+    assert chains[1].startswith(f"{trim},loudnorm=I=-14:TP=-1.50:")
+    assert chains[1].endswith(",aresample=48000")
+    assert chain.startswith(f"{trim},loudnorm=I=-14:TP={ceiling:.2f}:")
+    assert chain.endswith(f":offset={offset:.2f}:linear=true,aresample=48000{gain}")
+    if passes == 3:
+        assert chains[2] + gain == chain
